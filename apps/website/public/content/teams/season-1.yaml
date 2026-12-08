@@ -68,8 +68,17 @@ teams:
       - Uub (GT)
     description: Characters who participated in a tournament.
   - color: "#fff5ac"
-    restrictions: "*"
-    roster: []
+    restrictions: |-
+      * Goku cannot start above SSJ 1
+      * Broly cannot start in Full-Power
+      * Vegeta cannot start above SSJ 1
+      * Baby Vegeta cannot start in Great Ape Form
+    roster:
+      - character: Goku (Super)
+      - character: Broly (Super)
+      - character: Vegeta (Super)
+      - character: Baby Vegeta (GT)
+      - character: Tapion
     name: Cinema
     slug: cinema
     banner: ""
