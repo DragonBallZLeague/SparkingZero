@@ -352,8 +352,16 @@ teams:
       - Mercenary Tao
     description: Characters who performed indisputably evil acts.
   - color: "#bc82e2"
-    restrictions: "*"
-    roster: []
+    restrictions: |-
+      * Goku cannot start above SSJ 1
+      * Vegeta cannot start above SSJ 1
+      * Gohan cannot start Ultimate or above
+    roster:
+      - character: Goku (Z-End)
+      - character: Shallot
+      - character: Vegeta (Z-End)
+      - character: Gohan (Super Hero)
+      - character: Future Trunks
     name: Master & Student
     slug: master-&-student
     banner: ""
