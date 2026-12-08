@@ -517,8 +517,15 @@ teams:
       - Hirudegarn
     description: Characters with mammalian animalistic features.
   - color: "#f79040"
-    restrictions: "*"
-    roster: []
+    restrictions: |-
+      * Jiren cannot start Full-Power
+      * Gohan cannot start above Saiyaman/SSJ1
+    roster:
+      - character: Gamma 1
+      - character: Jiren
+      - character: Gohan (Adult)
+      - character: Videl
+      - character: Ribrianne
     name: Sentai Squad
     slug: sentai-squad
     banner: ""
