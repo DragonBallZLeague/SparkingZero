@@ -600,8 +600,13 @@ teams:
       - Grandpa Gohan
     description: Characters of a very small stature.
   - color: "#017e28"
-    restrictions: "*"
-    roster: []
+    restrictions: "* Teen Gohan cannot start above SSJ 1"
+    roster:
+      - character: Gohan (Teen)
+      - character: Android 16
+      - character: Yamcha
+      - character: Gohan (Future)
+      - character: Trunks (Melee
     name: Z-Fighters
     slug: z-fighters
     banner: ""
