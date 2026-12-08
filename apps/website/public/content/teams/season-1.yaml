@@ -559,8 +559,13 @@ teams:
       - Gotenks
     description: Characters inspired by Sentai style series.
   - color: "#a7fdd8"
-    restrictions: "*"
-    roster: []
+    restrictions: "* Gotenks cannot start above SSJ 1"
+    roster:
+      - character: Kid Trunks
+      - character: Gotenks
+      - character: Goten
+      - character: Kid Buu
+      - character: Mighty Mask
     name: Tiny Terrors
     slug: tiny-terrors
     banner: ""
