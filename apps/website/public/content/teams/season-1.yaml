@@ -469,8 +469,15 @@ teams:
     slug: outlaw-stars
     description: Characters who fight against their established authorities
   - color: "#c87f08"
-    restrictions: "*"
-    roster: []
+    restrictions: |-
+      * Goku cannot start above SSJ 1
+      * Vegeta cannot start above SSJ 1
+    roster:
+      - character: Bardock
+      - character: Goku (GT)
+      - character: Vegeta (GT)
+      - character: Nuova Shenron (GT)
+      - character: Tora
     name: Primal Instincts
     slug: primal-instincts
     banner: ""
