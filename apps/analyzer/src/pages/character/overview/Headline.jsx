@@ -1,7 +1,8 @@
 import React from 'react';
 import { rankColor, provisionalColor, styleColor, NEUTRAL } from '../../../utils/overviewPalette.js';
 import { PICKED } from '../../../components/FormBreakdown.jsx';
-import { fmt, perMatch, mmss, percent, RankText, Tip, TipTable, MedianTrack } from './parts.jsx';
+import { rankPhrase } from '../../../utils/characterOverview.js';
+import { fmt, perMatch, mmss, percent, RankText, RankFoot, Tip, TipTable, MedianTrack } from './parts.jsx';
 
 /**
  * The Overview's top half: five headline tiles, then six move cards.
@@ -132,14 +133,13 @@ export function MoveCards({ overview: o, place, baseline, shares = null }) {
     const thin = total > 0 && total < MIN_THROWS;
     const rc = rankColor(place.pct[rateKey]);
     const capColor = rate === null ? faint : thin ? (provisionalColor(rc) || faint) : rc;
-    const rankFull = `#${place.rank[rateKey]} of ${place.pool[rateKey]}`;
     const tip = (
       <TipTable title={name}
         rows={[
           ['Thrown per match', pair ? perMatch(pair[1]) : '—', perMatch(M[volKey])],
           ['Hit rate', percent(rate), percent(M[rateKey])],
         ]}
-        foot={rate === null ? null : thin ? `Rank ${rankFull}, provisional: only ${total} thrown` : <>Rank <b>{rankFull}</b></>} />
+        foot={rate === null ? null : thin ? `${rankPhrase(place.rank[rateKey], place.pool[rateKey])}, provisional: only ${total} thrown` : <RankFoot rank={place.rank[rateKey]} pool={place.pool[rateKey]} />} />
     );
     return (
       <Tip content={tip} className="min-w-0">
@@ -181,7 +181,7 @@ export function MoveCards({ overview: o, place, baseline, shares = null }) {
     const tip = (
       <TipTable title={name}
         rows={[[rowLabel, fmt(per, digits), fmt(M[key], digits)]]}
-        foot={per ? <>Rank <b>#{place.rank[key]} of {place.pool[key]}</b></> : null} />
+        foot={per ? <RankFoot rank={place.rank[key]} pool={place.pool[key]} /> : null} />
     );
     return (
       <Tip content={tip} className="min-w-0">

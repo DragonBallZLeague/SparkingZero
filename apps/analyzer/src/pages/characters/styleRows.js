@@ -1,5 +1,5 @@
 import baseline from '../../config/style-baseline.json';
-import { overviewFromMatches, placeOverview, defenseRaw } from '../../utils/characterOverview.js';
+import { overviewFromMatches, placeOverview, defenseRaw, rankPhrase } from '../../utils/characterOverview.js';
 
 /**
  * The Characters table's Styles view (2026-09-30): each character's fighting
@@ -53,7 +53,7 @@ export function styleTip(stat, f) {
   if (!f) return '';
   if (f.never) return `${stat.label}: never`;
   const med = styleMedian(stat);
-  const league = [f.rank != null ? `#${f.rank} of ${f.pool} in the league` : null, med != null ? `league middle ${stat.fmt(med)}` : null]
+  const league = [f.rank != null ? `${rankPhrase(f.rank, f.pool).replace(/^Rank /, '')} in the league` : null, med != null ? `league middle ${stat.fmt(med)}` : null]
     .filter(Boolean).join(', ');
   return `${stat.label}: ${stat.fmt(f.raw)} ${stat.what}${league ? `. ${league[0].toUpperCase()}${league.slice(1)}` : ''}.`;
 }

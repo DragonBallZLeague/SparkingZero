@@ -193,6 +193,12 @@ export function rankIn(sorted, v, lowerIsBetter = false) {
   return better + 1;
 }
 
+/**
+ * A rank as a tooltip says it: "Rank #12 of 126", or "Below all 126" for a value
+ * under the whole pool, which rankIn() places at pool + 1 ("#127 of 126" read as a typo).
+ */
+export const rankPhrase = (rank, pool) => (rank > pool ? `Below all ${pool}` : `Rank #${rank} of ${pool}`);
+
 /** A weighted blend of an already-placed figure set (a missing place counts as the middle). */
 export const blendRaw = (pct, weights) => Object.entries(weights).reduce((s, [k, w]) => s + w * (pct[k] ?? 50), 0);
 

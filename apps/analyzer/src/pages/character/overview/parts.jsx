@@ -36,11 +36,19 @@ export const percent = x => (x === null || x === undefined ? '—' : `${Math.rou
  */
 export function RankText({ rank, pool, color, className = '' }) {
   if (rank === null || rank === undefined) return <span className={className}>—</span>;
+  // A value under the whole pool ranks pool + 1: "Below all 126", not "#127/126".
   return (
     <span className={`font-bold tabular-nums whitespace-nowrap ${className}`} style={{ color: color || NEUTRAL }}>
-      #{rank}<span className="font-medium text-slate-500">/{pool}</span>
+      {rank > pool
+        ? <>Below all<span className="font-medium text-slate-500"> {pool}</span></>
+        : <>#{rank}<span className="font-medium text-slate-500">/{pool}</span></>}
     </span>
   );
+}
+
+/** A tooltip's rank line: "Rank #12 of 126" with the rank in bold, or "Below all 126". */
+export function RankFoot({ rank, pool }) {
+  return rank > pool ? <b>Below all {pool}</b> : <>Rank <b>#{rank} of {pool}</b></>;
 }
 
 /**

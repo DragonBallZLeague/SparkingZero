@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { STYLES, fightingStyles } from '../../../utils/characterOverview.js';
 import { styleColor, capsuleTypeColor, rankColor } from '../../../utils/overviewPalette.js';
-import { fmt, RankText, Tip, TipTable, MedianTrack } from './parts.jsx';
+import { fmt, RankText, RankFoot, Tip, TipTable, MedianTrack } from './parts.jsx';
 import BuildPicker, { BuildPill } from './BuildPicker.jsx';
 import Segmented from '../../../shell/Segmented.jsx';
 import { useIsPhone } from '../../../shell/useMediaQuery.js';
@@ -59,7 +59,7 @@ function styleTip(o, place, M, st) {
   for (const part of subParts(o, M, st.key)) rows.push([part[0], partText(part), part[5]]);
   const k = 'style_' + st.key;
   return <TipTable title={st.name} rows={rows}
-    foot={s.zero ? null : <>Rank <b>#{place.rank[k]} of {place.pool[k]}</b></>} />;
+    foot={s.zero ? null : <RankFoot rank={place.rank[k]} pool={place.pool[k]} />} />;
 }
 
 const Swatch = ({ color, className = '' }) => (
@@ -72,7 +72,7 @@ function partTip(part, place) {
   const [name, key, , raw, outcome] = part;
   const unit = key === 'tags' ? 'Per match' : key === 'survival' ? 'Survived' : 'Per min';
   return <TipTable title={name} rows={[[unit, partText(part), part[5]]]}
-    foot={raw === 0 && !outcome ? null : <>Rank <b>#{place.rank[key]} of {place.pool[key]}</b></>} />;
+    foot={raw === 0 && !outcome ? null : <RankFoot rank={place.rank[key]} pool={place.pool[key]} />} />;
 }
 
 const rankOrNever = (s, place, k) => (s.zero
