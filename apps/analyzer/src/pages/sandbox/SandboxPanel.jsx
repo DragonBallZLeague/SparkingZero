@@ -36,7 +36,7 @@ const isJson = f => /\.json$/i.test(f.name);
  * `files` are App's uploads ({ name, content } or { name, error }); `onAdd`
  * takes File objects, `onRemove` a file name, `onClear` nothing.
  */
-export default function SandboxPanel({ files, onAdd, onRemove, onClear, view, matchLinkFor }) {
+export default function SandboxPanel({ files, onAdd, onRemove, onClear, view, matchLinkFor, search = '' }) {
   const input = useRef(null);
   const [over, setOver] = useState(false);
   const [all, setAll] = useState(false);
@@ -116,7 +116,7 @@ export default function SandboxPanel({ files, onAdd, onRemove, onClear, view, ma
           {VIEWS.map(v => {
             const on = v.view === view;
             return (
-              <Link key={v.view} to={pathForView(v.view, { sandbox: true })} aria-current={on ? 'page' : undefined}
+              <Link key={v.view} to={pathForView(v.view, { sandbox: true }) + search} aria-current={on ? 'page' : undefined}
                 className={`px-2.5 pb-2 pt-2.5 text-sm font-semibold whitespace-nowrap no-underline border-0 border-b-2 border-solid ${
                   on ? 'text-white border-brand' : 'text-slate-400 border-transparent hover:text-slate-200'}`}>
                 {v.label}

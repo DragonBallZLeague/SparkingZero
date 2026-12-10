@@ -30,18 +30,24 @@ export const FILTER_GROUPS = [
  *   removed with its ×, so what narrows the data is always visible.
  * - "Clear all" removes every filter, the match scope included (every match
  *   ever played), not back to the default.
- * - A filter the page does not use (`applies: false`) stays listed and its pill
- *   fades, saying so, rather than silently doing nothing.
+ * - A filter the page does not use (`applies: false`) stays set for the pages
+ *   that do, but is greyed out here (a grey dashed pill, a grey row in the
+ *   panel, "Not used on this page") rather than silently doing nothing, and
+ *   is not counted in "Filters (n)".
  * - The match count and the full Excel workbook, right-aligned.
  *
- * `filters` are ChipMenu chips plus `group` and `applies`. In the Sandbox,
- * `uploads` replaces the filters with a note, since uploads have no scope.
+ * `filters` are ChipMenu chips plus `group` and `applies`. In the Sandbox the
+ * filters are the same without the match scope (its matches are the uploads),
+ * with `emptyText` saying so; before any upload, `uploads` replaces them with
+ * a note.
  */
-export default function ScopeBar({ filters = [], onClearAll = null, matchCount = null, onExcel = null, uploads = null }) {
+export default function ScopeBar({ filters = [], onClearAll = null, matchCount = null, onExcel = null, uploads = null, emptyText = 'No filters: every match ever played' }) {
   const isPhone = useIsPhone();
   const [openId, setOpenId] = useState(null);
   const [panel, setPanel] = useState(false);
   const set = filters.filter(c => c.set);
+  // What narrows this page: the set filters it uses.
+  const used = set.filter(c => c.applies !== false);
   const countText = matchCount !== null ? `${matchCount.toLocaleString('en-US')} match${matchCount === 1 ? '' : 'es'}` : null;
 
   return (
@@ -54,11 +60,11 @@ export default function ScopeBar({ filters = [], onClearAll = null, matchCount =
             style={{ WebkitMaskImage: 'linear-gradient(to right, #000 calc(100% - 28px), transparent)', maskImage: 'linear-gradient(to right, #000 calc(100% - 28px), transparent)' }}>
             <button type="button" data-shell="filters" onClick={() => setPanel(true)}
               className={`h-[30px] sm:h-8 px-[11px] inline-flex flex-none items-center gap-1.5 rounded-[8px] border border-solid text-[13px] font-medium cursor-pointer ${
-                set.length ? 'bg-brand/[.12] border-brand/[.55] text-white' : 'bg-gray-800 border-gray-700 text-slate-200 hover:border-slate-400/[.35]'}`}>
-              <SlidersHorizontal className="w-3.5 h-3.5" />Filters{set.length ? ` (${set.length})` : ''}
+                used.length ? 'bg-brand/[.12] border-brand/[.55] text-white' : 'bg-gray-800 border-gray-700 text-slate-200 hover:border-slate-400/[.35]'}`}>
+              <SlidersHorizontal className="w-3.5 h-3.5" />Filters{used.length ? ` (${used.length})` : ''}
             </button>
             {set.length > 0 && <span className="mx-0.5 h-5 w-px flex-none bg-gray-700" aria-hidden="true" />}
-            {!set.length && <span className="ml-1 flex-none text-[13px] text-slate-500">No filters: every match ever played</span>}
+            {!set.length && <span className="ml-1 flex-none text-[13px] text-slate-500">{emptyText}</span>}
             {set.map(c => (
               <Pill key={c.id} chip={c} isPhone={isPhone} open={openId === c.id} onOpenChange={o => setOpenId(o ? c.id : null)} />
             ))}
@@ -104,11 +110,13 @@ function Pill({ chip, isPhone, open, onOpenChange }) {
     else chip.onChange(chip.multi ? [] : '');
   };
   return (
-    <span className={`inline-flex flex-none items-center ${off ? 'opacity-55' : ''}`} title={off ? `${chip.name} is not used on this page` : undefined}>
-      <ChipMenu chip={{ ...chip, label: pillText(chip) }} isPhone={isPhone} open={open} onOpenChange={onOpenChange}
+    <span className="inline-flex flex-none items-center" title={off ? `${chip.name} is not used on this page` : undefined}>
+      <ChipMenu chip={{ ...chip, label: pillText(chip), off }} isPhone={isPhone} open={open} onOpenChange={onOpenChange}
         className="!rounded-r-none !border-r-0" caret={false} />
       <button type="button" onClick={remove} aria-label={`Remove ${chip.name}`}
-        className="h-[30px] sm:h-8 w-7 flex-none inline-flex items-center justify-center rounded-r-[8px] border border-solid border-brand/[.55] border-l-brand/[.25] bg-brand/[.12] text-orange-300 cursor-pointer hover:bg-brand/[.22]">
+        className={`h-[30px] sm:h-8 w-7 flex-none inline-flex items-center justify-center rounded-r-[8px] border cursor-pointer ${off
+          ? 'border-dashed border-gray-600 border-l-gray-700 bg-transparent text-slate-500 hover:text-slate-300'
+          : 'border-solid border-brand/[.55] border-l-brand/[.25] bg-brand/[.12] text-orange-300 hover:bg-brand/[.22]'}`}>
         <X className="w-3.5 h-3.5" strokeWidth={2.5} />
       </button>
     </span>
@@ -171,10 +179,10 @@ function FilterPanel({ filters, isPhone, countText, onClose, onClearAll, onExcel
                     <button key={c.id} type="button" data-filter={c.id} onClick={() => setDrill(c.id)}
                       className="w-full flex items-center gap-3 min-h-[46px] py-1.5 px-0.5 border-0 border-b border-solid border-gray-700/50 bg-transparent text-left cursor-pointer hover:bg-slate-400/[.05]">
                       <span className="min-w-0">
-                        <span className={`block text-[14.5px] ${c.applies === false ? 'text-slate-400' : 'text-slate-100'}`}>{c.name}</span>
+                        <span className={`block text-[14.5px] ${c.applies === false ? 'text-slate-500' : 'text-slate-100'}`}>{c.name}</span>
                         {c.applies === false && <span className="block text-[12px] text-slate-500">Not used on this page</span>}
                       </span>
-                      <span className={`ml-auto min-w-0 max-w-[60%] truncate text-[13.5px] ${c.set ? 'text-orange-400' : 'text-slate-400'}`}>
+                      <span className={`ml-auto min-w-0 max-w-[60%] truncate text-[13.5px] ${c.applies === false ? 'text-slate-500' : c.set ? 'text-orange-400' : 'text-slate-400'}`}>
                         {c.set ? c.label : (c.multi ? c.allLabel : (c.options.find(o => String(o.v) === String(c.selected)) || {}).l)}
                       </span>
                       <ChevronRight className="w-4 h-4 flex-none text-slate-500" />

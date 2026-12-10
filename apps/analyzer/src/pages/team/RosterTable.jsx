@@ -4,6 +4,7 @@ import TierScorePill from '../../components/TierScorePill.jsx';
 import { isProvisionalTier, tierMatchCount, fadesThinSamples } from '../../utils/performanceTier.js';
 import StatTable from '../../shell/StatTable.jsx';
 import { useTableSize } from '../../shell/useMediaQuery.js';
+import { ROSTER_COLUMNS, ROSTER_DEFAULT_COLUMNS } from '../teams/teamRows.js';
 
 const fmtInt = v => Math.round(v || 0).toLocaleString('en-US');
 
@@ -18,38 +19,39 @@ const fmtInt = v => Math.round(v || 0).toLocaleString('en-US');
  * more than five, when all of them count and the mark would say nothing.
  *
  * `rows` are rosterRows(); `top5` the team row's names; `linkFor(name)` opens
- * the character's page.
+ * the character's page. `columnKeys` are the figures a full-width table shows
+ * (the Columns menu, ROSTER_COLUMNS in teams/teamRows.js); a phone or tablet
+ * keeps its fixed few.
  */
-const COLS = [
-  { key: 'score', label: 'Score', get: r => r.combatPerformanceScore || 0 },
-  { key: 'matches', label: 'Matches', short: 'Games', get: r => tierMatchCount(r) },
-  { key: 'p1', label: 'Starter', get: r => r.positions[1] },
-  { key: 'p2', label: 'Middle', get: r => r.positions[2] },
-  { key: 'p3', label: 'Anchor', get: r => r.positions[3] },
-  { key: 'dmg', label: 'Avg damage', get: r => r.avgDamage || 0 },
-  { key: 'eff', label: 'Efficiency', short: 'Eff', get: r => r.efficiency || 0 },
-  { key: 'win', label: 'Win %', get: r => r.winRate || 0 },
-];
-const col = key => COLS.find(c => c.key === key);
+const COLS = ROSTER_COLUMNS.map(c => (c.key === 'matches' ? { ...c, get: r => tierMatchCount(r) } : c));
+const col = key => COLS.find(c => c.key === key) || COLS[0];
 const byScore = (a, b) => (b.combatPerformanceScore || 0) - (a.combatPerformanceScore || 0);
 
 /** From here every column fits; narrower, the phone layout, with more figures on a tablet. */
 const FULL_FROM = 940;
 
-export default function RosterTable({ rows, top5 = [], idFor, linkFor }) {
+export default function RosterTable({ rows, top5 = [], idFor, linkFor, columnKeys = ROSTER_DEFAULT_COLUMNS }) {
   const size = useTableSize(FULL_FROM);
   const isPhone = size !== 'full'; // the phone layout, on a tablet too
-  const [sort, setSort] = useState({ key: 'score', dir: 'desc' });
+  const [picked, setSort] = useState({ key: 'score', dir: 'desc' });
+  // A sort on a column taken away goes back to score.
+  const sort = picked.key === 'score' || size !== 'full' || columnKeys.includes(picked.key) ? picked : { key: 'score', dir: 'desc' };
+  const onSort = key => setSort(() => ({ key, dir: sort.key === key && sort.dir === 'desc' ? 'asc' : 'desc' }));
   const sorted = useMemo(() => {
     const sign = sort.dir === 'asc' ? 1 : -1;
     const get = col(sort.key).get;
-    return [...rows].sort((a, b) => sign * (get(a) - get(b)) || byScore(a, b));
-  }, [rows, sort]);
+    // A rate with nothing thrown (null) sorts last either way.
+    const v = r => get(r);
+    return [...rows].sort((a, b) => {
+      const x = v(a), y = v(b);
+      if (x === null || y === null) return (x === null) - (y === null) || byScore(a, b);
+      return sign * (x - y) || byScore(a, b);
+    });
+  }, [rows, sort.key, sort.dir]);
   const place = useMemo(() => new Map([...rows].sort(byScore).map((r, i) => [r.name, i + 1])), [rows]);
   const inTop5 = new Set(top5);
   const marks = inTop5.size > 0 && rows.some(r => !inTop5.has(r.name));
   const fade = fadesThinSamples(rows);
-  const onSort = key => setSort(s => ({ key, dir: s.key === key && s.dir === 'desc' ? 'asc' : 'desc' }));
 
   const num = 'text-right text-[14px] text-slate-100 tabular-nums';
   const figure = {
@@ -66,7 +68,9 @@ export default function RosterTable({ rows, top5 = [], idFor, linkFor }) {
     ? { score: '58px', matches: '48px', eff: '50px' }
     : { score: '66px', matches: '64px', p1: '60px', p2: '60px', p3: '60px', dmg: '92px', eff: '80px', win: '56px' };
   const shown = size === 'phone' ? ['score', 'matches', 'eff'].map(col)
-    : size === 'tablet' ? ['score', 'matches', 'dmg', 'eff'].map(col) : COLS;
+    : size === 'tablet' ? ['score', 'matches', 'dmg', 'eff'].map(col)
+    : COLS.filter(c => columnKeys.includes(c.key));
+  const plain = c => r => { const v = c.get(r); return <div className={num}>{v === null ? '–' : c.fmt(v)}</div>; };
   const columns = [
     {
       key: '#', label: '#', title: 'Place on the team, by score', width: isPhone ? '16px' : '22px', sort: false,
@@ -91,16 +95,16 @@ export default function RosterTable({ rows, top5 = [], idFor, linkFor }) {
       ),
     },
     // Plain figures, no bars: a roster is read name by name, not ranked.
-    ...shown.map(c => ({ key: c.key, label: c.label, short: c.short, width: widths[c.key], sort: true, cell: figure[c.key] })),
+    ...shown.map(c => ({ key: c.key, label: c.label, short: c.short, title: c.title, width: widths[c.key] || 'minmax(64px,1fr)', sort: true, cell: figure[c.key] || plain(c) })),
   ];
 
   return (
     <div>
       <StatTable columns={columns} rows={sorted} rowKey={r => r.name} sort={sort.key} dir={sort.dir} onSort={onSort}
-        linkFor={r => linkFor(r.name)} isPhone={isPhone} />
+        linkFor={r => linkFor(r.name)} isPhone={isPhone} roomy={columnKeys.length > ROSTER_DEFAULT_COLUMNS.length} />
       <p className="mb-0 mt-2.5 text-xs text-slate-500">
         {marks
-          ? <>In <span className="font-bold text-orange-400">orange</span>: the top 5 by score, whose figures are the team's.</>
+          ? <>In <span className="font-bold text-orange-400">orange</span>: the top 5 characters by score that make up the team averages.</>
           : `The team figures are its top 5 by score: all ${rows.length} here.`}
       </p>
     </div>

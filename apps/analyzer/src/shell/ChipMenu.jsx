@@ -12,7 +12,8 @@ import { ChevronDown, Check } from 'lucide-react';
  *
  * `chip`:
  *   id, name        identity and dimension name ("Team")
- *   label           what the chip says; `set` tints it (the data is narrowed)
+ *   label           what the chip says; `set` tints it (the data is narrowed),
+ *                   `off` greys it instead (set, but this page does not use it)
  *   multi           checkboxes (OR within the chip) vs a single choice
  *   options         [{ v, l, cnt?, dis?, img? }]
  *   selected        string[] when multi, a value otherwise
@@ -44,7 +45,9 @@ export default function ChipMenu({ chip, open, onOpenChange, isPhone, className 
     useRole(context, { role: 'listbox' }),
   ]);
 
-  const chipClass = chip.set
+  const chipClass = chip.off
+    ? 'bg-transparent border-dashed border-gray-600 text-slate-500 hover:border-slate-400/[.35]'
+    : chip.set
     ? 'bg-brand/[.12] border-brand/[.55] text-white'
     : 'bg-gray-800 border-gray-700 text-slate-400 hover:border-slate-400/[.35]';
 

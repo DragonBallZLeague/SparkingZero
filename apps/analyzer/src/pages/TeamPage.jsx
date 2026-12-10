@@ -5,7 +5,9 @@ import { APPS } from '@szl/ui';
 import TeamLogo from '../components/TeamLogo.jsx';
 import ShareButton from '../components/ShareButton.jsx';
 import { useQueryUpdate } from '../shell/useQueryUpdate.js';
-import { useIsPhone } from '../shell/useMediaQuery.js';
+import { useIsPhone, useTableSize } from '../shell/useMediaQuery.js';
+import ColumnsMenu from '../shell/ColumnsMenu.jsx';
+import { readColumns, writeColumns } from './characters/characterRows.js';
 import { PAGE, SearchBox } from '../shell/tableParts.jsx';
 import { MedianTrack, RankText } from './character/overview/parts.jsx';
 import { rankColor, NEUTRAL } from '../utils/overviewPalette.js';
@@ -13,7 +15,8 @@ import { teamByTag, teamName } from '../utils/teams.js';
 import { placements } from './characters/characterRows.js';
 import {
   teamStatByKey, TEAM_TABS, readTeamTab, readVs, rosterRows, teamLineups, opponentRows, teamMatchList,
-  lineupMatchesQuery, matchMatchesQuery,
+  lineupMatchesQuery, matchMatchesQuery, ROSTER_COLUMNS, ROSTER_DEFAULT_COLUMNS, ROSTER_COLUMN_PRESETS,
+  TEAM_COLUMNS, OPP_DEFAULT_COLUMNS, OPP_COLUMN_PRESETS,
 } from './teams/teamRows.js';
 import RosterTable from './team/RosterTable.jsx';
 import LineupList from './team/LineupList.jsx';
@@ -38,8 +41,9 @@ const median = vals => {
 /**
  * One team, behind /teams/<slug> - the detail-page layout: who they are (with
  * "Team info", the website's profile of the team), eight headline figures,
- * then Roster · Lineups · Opponents · Matches (`tab=` in the URL, so "look at
- * their lineups" is a link).
+ * then Roster, Lineups, Opponents and Matches (`tab=` in the URL, so "look at
+ * their lineups" is a link). Roster and Opponents have a Columns menu on a
+ * wide screen (`cols=`, cleared when the tab changes).
  *
  * The figures are the team's top 5's (pages/teams/teamRows.js), ranked against
  * the other teams in scope. With an opponent picked (`vs=<slug>`, from the
@@ -63,7 +67,12 @@ export default function TeamPage({
   const [params] = useSearchParams();
   const update = useQueryUpdate();
   const isPhone = useIsPhone();
+  const wide = useTableSize(940) === 'full'; // where Roster and Opponents show every picked column
+  const [colsOpen, setColsOpen] = useState(false);
   const tab = readTeamTab(params);
+  const colSet = tab === 'roster' ? { all: ROSTER_COLUMNS, def: ROSTER_DEFAULT_COLUMNS, presets: ROSTER_COLUMN_PRESETS }
+    : tab === 'opponents' ? { all: TEAM_COLUMNS, def: OPP_DEFAULT_COLUMNS, presets: OPP_COLUMN_PRESETS } : null;
+  const columnKeys = colSet ? readColumns(params, colSet.all, colSet.def) : [];
   const tag = row ? row.tag : null;
 
   const oppRows = useMemo(() => (tag && aggregate ? opponentRows(files, tag, aggregate) : []), [files, tag, aggregate]);
@@ -116,7 +125,14 @@ export default function TeamPage({
   // Against one opponent the figures rank among the team's matchups and sit
   // beside its overall figure; otherwise among the teams, beside the league's.
   const pool = vsRow ? oppRows : allRows;
-  const setTab = id => update(p => { if (id === 'roster') p.delete('tab'); else p.set('tab', id); });
+  const setTab = id => update(p => { if (id === 'roster') p.delete('tab'); else p.set('tab', id); p.delete('cols'); });
+  const setColumns = keys => update(p => writeColumns(p, keys, colSet.all, colSet.def));
+  const columnsMenu = colSet && wide && (
+    <div className="mb-1.5">
+      <ColumnsMenu columns={colSet.all} selected={columnKeys} presets={colSet.presets} onChange={setColumns}
+        isPhone={false} open={colsOpen} onOpenChange={setColsOpen} />
+    </div>
+  );
   const setVs = opp => update(p => { if (opp) p.set('vs', teamByTag(opp).slug); else p.delete('vs'); });
   const rankOf = (stat, rows, r) => 1 + rows.filter(x => stat.dir * (stat.get(x) - stat.get(r)) > 0).length;
   // A roster row opens the character's page cut to the matches it played for
@@ -219,15 +235,16 @@ export default function TeamPage({
           ))}
         </div>
         {!isPhone && search}
+        {columnsMenu}
       </div>
       {isPhone && search}
 
-      {tab === 'roster' && <RosterTable rows={roster} top5={cur.top5} idFor={idFor} linkFor={rosterLink} />}
+      {tab === 'roster' && <RosterTable rows={roster} top5={cur.top5} idFor={idFor} linkFor={rosterLink} columnKeys={columnKeys} />}
       {tab === 'lineups' && (
         <LineupList lineups={lineupHits} shown={shown} onMore={() => setShown(n => n + PAGE)} tag={row.tag} empty={empty}
           isPhone={isPhone} idFor={idFor} onOpenMatch={onOpenMatch} teamLinkFor={teamLinkFor} />
       )}
-      {tab === 'opponents' && <TeamOpponents rows={oppRows} vs={vs} onPick={setVs} />}
+      {tab === 'opponents' && <TeamOpponents rows={oppRows} vs={vs} onPick={setVs} columnKeys={columnKeys} />}
       {tab === 'matches' && (
         <TeamMatches matches={matchHits} shown={shown} onMore={() => setShown(n => n + PAGE)} empty={empty}
           isPhone={isPhone} teamLinkFor={teamLinkFor} onOpenMatch={onOpenMatch} />

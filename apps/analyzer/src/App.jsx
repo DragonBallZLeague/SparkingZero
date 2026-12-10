@@ -134,8 +134,9 @@ export default function App() {
     return prettySearch(kept);
   }, [location.search]);
   const setViewType = useCallback(
-    (next) => navigate(pathForView(next, { sandbox }) + (sandbox ? '' : scopeSearch)),
-    [navigate, scopeSearch, sandbox]
+    // In the Sandbox only the filters ride along (its uploads have no scope).
+    (next) => navigate(pathForView(next, { sandbox }) + (sandbox ? scopeOnlySearch : scopeSearch)),
+    [navigate, scopeSearch, scopeOnlySearch, sandbox]
   );
 
   // ---- data scope and loading ----------------------------------------------
@@ -303,12 +304,12 @@ export default function App() {
       // strategies, Capsules) or has its own Uses chip (Builds).
       : metaTabNow === 'ai' ? ['ai', MIN_KEY] : metaTabNow ? [MIN_KEY] : []), [charParam, viewType, metaTabNow]);
   const cutRows = useMemo(
-    () => (sandbox ? rawAggregated : cutAggregated(rawAggregated, rowFilters, { skip: rowSkip, charMap, mapsMap })),
-    [sandbox, rawAggregated, rowFilters, rowSkip, charMap, mapsMap]);
+    () => cutAggregated(rawAggregated, rowFilters, { skip: rowSkip, charMap, mapsMap }),
+    [rawAggregated, rowFilters, rowSkip, charMap, mapsMap]);
   // Then Matches played, the floor on characters (not on the Character page, whose one character it would hide).
   const aggregatedData = useMemo(
-    () => (sandbox || rowSkip.includes(MIN_KEY) ? cutRows : atLeastMatches(cutRows, matchFloor)),
-    [sandbox, cutRows, rowSkip, matchFloor]);
+    () => (rowSkip.includes(MIN_KEY) ? cutRows : atLeastMatches(cutRows, matchFloor)),
+    [cutRows, rowSkip, matchFloor]);
   // Played for and Opponent on the pages that list whole matches or teams:
   // the matches with one of those teams in them (both, when both are set).
   const forTags = useMemo(() => (rowFilters.for || []).map(v => teamBySlug(v, [])?.tag).filter(Boolean), [rowFilters]);
@@ -452,16 +453,6 @@ export default function App() {
   // What the numbers on that page actually cover. Built from the scope in the
   // query string, so the page's own description of its scope and the link
   // someone pasted cannot disagree - they are the same source.
-  const dataScopeLabel = useMemo(() => {
-    if (sandbox) {
-      const n = manualFiles.filter(f => !f.error).length;
-      return `your uploads (${n} match${n === 1 ? '' : 'es'})`;
-    }
-    const rows = describeRowFilters(rowFilters);
-    const scope = describeScope(scopeState.scope) + (rows ? `, ${rows}` : '');
-    const matchCount = Array.isArray(fileContent) ? fileContent.length : null;
-    return matchCount ? `${scope} (${matchCount.toLocaleString('en-US')} matches)` : scope;
-  }, [sandbox, manualFiles, scopeState.scope, fileContent, rowFilters]);
 
   // ---- what the shell and the list pages need --------------------------------
   // Character name -> the id its portrait is filed under.
@@ -474,7 +465,7 @@ export default function App() {
   // A character's page, carrying the scope so its numbers match the list's.
   // In the Sandbox it is the Sandbox's page over the uploads (2026-09-30).
   const characterLinkFor = useCallback(
-    name => charPath(charUrlKeyByName.get(name) || name) + (sandbox ? '' : scopeOnlySearch),
+    name => charPath(charUrlKeyByName.get(name) || name) + scopeOnlySearch,
     [charUrlKeyByName, scopeOnlySearch, sandbox, charPath]
   );
 
@@ -543,7 +534,7 @@ export default function App() {
   // A match's page, carrying the scope, so Back and the tabs keep it.
   const matchLinkFor = useCallback(path => {
     const key = encodeURIComponent(matchUrlKey(path, matchSlugIndex));
-    return sandbox ? `${ROUTES.sandbox}${ROUTES.matches}/${key}` : `${ROUTES.matches}/${key}${scopeOnlySearch}`;
+    return `${sandbox ? ROUTES.sandbox : ''}${ROUTES.matches}/${key}${scopeOnlySearch}`;
   }, [matchSlugIndex, sandbox, scopeOnlySearch]);
 
   // The opened match: the full file (the corpus shards are trimmed), fetched
@@ -589,19 +580,30 @@ export default function App() {
   // in either lineup.
   const listChars = viewType === 'matches' && !performancesView ? readPerfFilters(searchParams).chars : [];
   const listCharKey = listChars.join(',');
-  const listRowsAll = useMemo(() => {
-    if ((viewType !== 'matches' && viewType !== 'home') || matchParam) return [];
-    let files = sandbox ? validUploadFiles : (Array.isArray(fileContent) ? fileContent : []).filter(inTeams);
-    const elite = sandbox ? [] : rowFilters.elite || [];
+  const matchListOf = useCallback(source => {
+    let files = source;
+    const elite = rowFilters.elite || [];
     if (elite.length === 1) {
       const want = elite[0] === 'yes';
       files = files.filter(f => hasElite(f.content, { charMap, capsuleMap, aiStrategies, mapsMap }) === want);
     }
     let rows = matchRows(files, { charMap, mapsMap, urlKeyFor: p => matchUrlKey(p, matchSlugIndex) });
-    const maps = sandbox ? [] : rowFilters.map || [];
+    const maps = rowFilters.map || [];
     if (maps.length) rows = rows.filter(r => maps.includes(slugifyCharacterName(r.map || 'Unknown')));
+    // Uploads carry no team tags: Played for and Opponent read the match's own teams.
+    if (sandbox && (forTags.length || vsTags.length)) {
+      const tags = r => r.sides.map(sd => sd.tag);
+      rows = rows.filter(r => (!forTags.length || tags(r).some(t => forTags.includes(t))) && (!vsTags.length || tags(r).some(t => vsTags.includes(t))));
+    }
     return rows;
-  }, [viewType, matchParam, sandbox, validUploadFiles, fileContent, inTeams, rowFilters, charMap, capsuleMap, aiStrategies, mapsMap, matchSlugIndex]);
+  }, [sandbox, forTags, vsTags, rowFilters, charMap, capsuleMap, aiStrategies, mapsMap, matchSlugIndex]);
+  const listRowsAll = useMemo(() => {
+    if ((viewType !== 'matches' && viewType !== 'home') || matchParam) return [];
+    return matchListOf(sandbox ? validUploadFiles : (Array.isArray(fileContent) ? fileContent : []).filter(inTeams));
+  }, [viewType, matchParam, sandbox, validUploadFiles, fileContent, inTeams, matchListOf]);
+  // The Sandbox's bar count: its uploads under the match filters, on every view.
+  const sandboxMatchCount = useMemo(() => (sandbox && validUploadFiles.length ? matchListOf(validUploadFiles).length : null),
+    [sandbox, validUploadFiles, matchListOf]);
   const listRows = useMemo(
     () => (listChars.length ? listRowsAll.filter(r => r.sides.some(s => s.lineup.some(c => listChars.includes(slugifyCharacterName(c.name))))) : listRowsAll),
     // listChars is re-derived each render; listCharKey is its identity.
@@ -696,7 +698,6 @@ export default function App() {
   const chipParamKey = viewType === 'meta' || viewType === 'matches' || viewType === 'aggregated' ? searchParams.toString() : '';
 
   const pageChips = useMemo(() => {
-    if (sandbox) return [];
     if (viewType === 'meta') {
       const tab = readMetaTab(searchParams);
       // AI strategy is a site-wide filter now (rowFilters.js), not a Meta chip.
@@ -763,8 +764,20 @@ export default function App() {
     if (viewType === 'matches' && !performancesView) return key === 'for' || key === 'vs' || key === 'map' || key === 'elite';
     return true;
   }, [matchPage, viewType, teamParam, performancesView, charParam, metaTabNow]);
+  // The pages' "From ..." line: the scope, then the filters this page uses.
+  const dataScopeLabel = useMemo(() => {
+    const used = Object.fromEntries(Object.entries(rowFilters).filter(([k]) => appliesHere(k)));
+    const rows = describeRowFilters(used);
+    if (sandbox) {
+      const n = manualFiles.filter(f => !f.error).length;
+      return `your uploads${rows ? `, ${rows}` : ''} (${n} match${n === 1 ? '' : 'es'})`;
+    }
+    const scope = describeScope(scopeState.scope) + (rows ? `, ${rows}` : '');
+    const matchCount = Array.isArray(fileContent) ? fileContent.length : null;
+    return matchCount ? `${scope} (${matchCount.toLocaleString('en-US')} matches)` : scope;
+  }, [sandbox, manualFiles, scopeState.scope, fileContent, rowFilters, appliesHere]);
   const filterChips = useMemo(() => {
-    if (sandbox) return [];
+    if (sandbox && !validUploads) return [];
     const counting = rawAggregated.length ? rawAggregated : null;
     const ctx = { mapsMap };
     // Without character rows (the Teams and Matches lists), the teams count matches.
@@ -830,26 +843,29 @@ export default function App() {
     const pageVs = pageChips.find(c => c.id === 'vs');
     const withVs = pageVs ? rows.map(c => (c.id === 'vs' ? { ...pageVs, group: 'teams', applies: true } : c)) : rows;
     return [
-      ...scopeChips(scopeState).map(c => ({ ...c, applies: !matchPage })),
+      // The Sandbox has no match scope: its matches are the uploads.
+      ...(sandbox ? [] : scopeChips(scopeState).map(c => ({ ...c, applies: !matchPage }))),
       ...withVs,
       ...pageChips.filter(c => c.id !== 'vs').map(c => ({ ...c, group: 'page' })),
     ];
-  }, [sandbox, rawAggregated, cutRows, matchFloor, metaTabNow, mapsMap, scopeState, rowFilters, rowSkip, appliesHere, matchPage, pageChips, updateQuery]);
+  }, [sandbox, validUploads, rawAggregated, cutRows, matchFloor, metaTabNow, mapsMap, scopeState, rowFilters, rowSkip, appliesHere, matchPage, pageChips, updateQuery]);
 
   // Clear all: every filter off, the match scope included (every match ever
   // played, `scope=all`), not back to the default. Meta's Uses floor starts set,
   // so it is written as "any number".
   const clearAllFilters = useCallback(() => updateQuery(p => {
     for (const k of [...SCOPE_KEYS, ...ROW_KEYS, ...PAGE_FILTER_KEYS, 'team']) p.delete(k);
-    p.set(ALL_MARKER, 'all');
+    if (!sandbox) p.set(ALL_MARKER, 'all');
     if (viewType === 'meta' && readMetaTab(p) === 'builds') p.set('uses', '1');
-  }), [updateQuery, viewType]);
+  }), [updateQuery, viewType, sandbox]);
 
   // The bar's count: the scope's matches, narrowed to Played for and Opponent.
   // The Map filter too, once the matches are in (the tag index has no maps), as
   // the Matches list counts them; until then the count leaves it out.
   const barMatchCount = useMemo(() => {
-    if (sandbox || !scopeState.paths) return null;
+    // The Sandbox counts its uploads, narrowed by the match filters as its Matches list is.
+    if (sandbox) return sandboxMatchCount;
+    if (!scopeState.paths) return null;
     // The Matches list counts Elite as a match filter: its rows are the count.
     if (viewType === 'matches' && !performancesView && !matchParam && (rowFilters.elite || []).length === 1 && Array.isArray(fileContent) && fileContent.length) return listRowsAll.length;
     const maps = rowFilters.map || [];
@@ -861,7 +877,7 @@ export default function App() {
     }
     if (!forTags.length && !vsTags.length) return scopeState.paths.length;
     return scopeState.paths.filter(p => inTeams({ name: p })).length;
-  }, [sandbox, scopeState.paths, forTags, vsTags, inTeams, rowFilters, fileContent, mapsMap, viewType, performancesView, matchParam, listRowsAll]);
+  }, [sandbox, sandboxMatchCount, scopeState.paths, forTags, vsTags, inTeams, rowFilters, fileContent, mapsMap, viewType, performancesView, matchParam, listRowsAll]);
 
   // New uploads join the set; a file of the same name replaces its old copy.
   const processFiles = (files) => {
@@ -909,9 +925,9 @@ export default function App() {
           ? manualFiles.filter(f => !f.error)
           : (Array.isArray(fileContent) ? fileContent : []);
         pooled = getAggregatedCharacterData(files, charMap, capsuleMap, aiStrategies, mapsMap);
-        if (!sandbox) pooled = cutAggregated(pooled, rowFilters, { charMap, mapsMap });
+        pooled = cutAggregated(pooled, rowFilters, { charMap, mapsMap });
       }
-      const floorOn = !sandbox && !charParam;
+      const floorOn = !charParam;
       const rows = floorOn ? atLeastMatches(pooled, matchFloor) : pooled;
       if (!rows.length) { alert('There is no match data in this scope to export.'); return; }
       const characterData = prepareCharacterAveragesData(rows);
@@ -953,14 +969,15 @@ export default function App() {
         onClearAll={clearAllFilters}
         matchCount={barMatchCount}
         onExcel={sandbox && !validUploads ? null : handleExcelExport}
-        uploads={sandbox ? uploadsLabel : null}
+        uploads={sandbox && !validUploads ? uploadsLabel : null}
+        emptyText={sandbox ? 'No filters: every uploaded match. Not league data, and not saved anywhere.' : undefined}
       />
       {/* The page column: the same gutter and max-width as the tab row and scope bar. */}
       <div className="px-4 sm:px-6 pt-3 sm:pt-4 pb-16">
       <div className="max-w-page mx-auto">
         {/* The Sandbox's uploads and its views over them. */}
         {mode === 'manual' && (
-          <SandboxPanel files={manualFiles} onAdd={processFiles} view={viewType} matchLinkFor={matchLinkFor}
+          <SandboxPanel files={manualFiles} onAdd={processFiles} view={viewType} matchLinkFor={matchLinkFor} search={scopeOnlySearch}
             onRemove={name => setManualFiles(prev => prev.filter(f => f.name !== name))}
             onClear={() => setManualFiles([])} />
         )}
@@ -974,7 +991,7 @@ export default function App() {
             rank={deepLinkedCharacter.rank}
             totalInScope={deepLinkedCharacter.totalInScope}
             scopeLabel={forTeam ? `${dataScopeLabel}, playing for ${forTeam.name}` : dataScopeLabel}
-            onBack={() => goBack(sandbox ? `${ROUTES.sandbox}${ROUTES.characters}` : ROUTES.characters + scopeSearch)}
+            onBack={() => goBack(sandbox ? `${ROUTES.sandbox}${ROUTES.characters}${scopeOnlySearch}` : ROUTES.characters + scopeSearch)}
             backLabel={backLabel}
             portraitId={deepLinkedCharacter.id || charIdFor(deepLinkedCharacter.label)}
             matchLinkFor={perfLinkFor}
@@ -1013,7 +1030,7 @@ export default function App() {
         )}
         {viewType === 'matches' && matchParam && (
           <MatchPage state={matchState} charMap={charMap} characterLinkFor={characterLinkFor} teamLinkFor={teamLinkFor} shareable={!sandbox}
-            onBack={() => goBack(sandbox ? ROUTES.sandbox : ROUTES.matches + scopeOnlySearch)} backLabel={backLabel} />
+            onBack={() => goBack(sandbox ? ROUTES.sandbox + scopeOnlySearch : ROUTES.matches + scopeOnlySearch)} backLabel={backLabel} />
         )}
 
         {/* Teams (pages/TeamsPage.jsx) and one team (pages/TeamPage.jsx). */}

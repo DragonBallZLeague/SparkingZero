@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { PAGE } from '../../shell/tableParts.jsx';
-import { useMediaQuery } from '../../shell/useMediaQuery.js';
+import { useMediaQuery, useTableSize } from '../../shell/useMediaQuery.js';
+import ColumnsMenu from '../../shell/ColumnsMenu.jsx';
 import BuildsTable from '../meta/BuildsTable.jsx';
-import { leagueBuilds, filterBuilds } from '../meta/buildRows.js';
+import { leagueBuilds, filterBuilds, BUILD_COLUMNS, BUILD_DEFAULT_COLUMNS, BUILD_COLUMN_PRESETS } from '../meta/buildRows.js';
 import { transformationSummary } from '../../utils/transformation.js';
 import { transformByBuild } from './transformRows.js';
 
@@ -18,7 +19,8 @@ const WIDE_QUERY = '(min-width: 1180px)';
  * YAML / Download for the Match Builder. It replaced a list of the six most
  * used builds, each a card of its capsules.
  *
- * Most used first (the sort is this visit's only). A row cuts the whole page
+ * Most used first; the figures are Meta's Builds' Columns menu's (on a wide
+ * screen). The sort and the columns are this visit's only. A row cuts the whole page
  * to its build (`?build=`, `current` here), as the Overview's build picker
  * does, and shows its capsules; a second click removes the cut (`onToggle`).
  * Nothing is picked until then. `character` is the page's row under every cut
@@ -34,6 +36,15 @@ const WIDE_QUERY = '(min-width: 1180px)';
 export default function CharacterBuilds({ character, charMap = {}, portraitId = null, lineups = null, current = null, onToggle }) {
   const isWide = useMediaQuery(WIDE_QUERY);
   const [{ sort, dir }, setSortState] = useState({ sort: 'uses', dir: 'desc' });
+  // Below the table's full layout (820px) it shows its phone rows, which the menu does not change.
+  const full = useTableSize(820) === 'full';
+  const [columnKeys, setColumnKeys] = useState(BUILD_DEFAULT_COLUMNS);
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const setColumns = keys => {
+    setColumnKeys(keys);
+    // A sort on a column taken away goes back to the most used.
+    if (!['uses', 'score', 'transform'].includes(sort) && !keys.includes(sort)) setSortState({ sort: 'uses', dir: 'desc' });
+  };
   const able = useMemo(() => transformationSummary(character.matches, { id: portraitId }).able, [character, portraitId]);
   const builds = useMemo(() => {
     const list = leagueBuilds([character], charMap);
@@ -61,14 +72,20 @@ export default function CharacterBuilds({ character, charMap = {}, portraitId = 
 
   return (
     <div className="text-[14px] leading-[1.45] text-slate-100">
-      <div className="mb-3 text-[13px] text-slate-400">
-        <b className="font-semibold text-white">{rows.length}</b> build{rows.length === 1 ? '' : 's'}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="text-[13px] text-slate-400">
+          <b className="font-semibold text-white">{rows.length}</b> build{rows.length === 1 ? '' : 's'}
+        </div>
+        {full && (
+          <ColumnsMenu columns={BUILD_COLUMNS} selected={columnKeys} presets={BUILD_COLUMN_PRESETS} onChange={setColumns}
+            isPhone={false} open={columnsOpen} onOpenChange={setColumnsOpen} />
+        )}
       </div>
       <BuildsTable rows={rows} shown={shown} onMore={() => setShown(n => n + PAGE)}
         sort={sort} dir={dir} onSort={onSort} isWide={isWide}
         selected={picked} expanded={picked} onPick={onPick} idFor={() => portraitId}
         highlight={[]} showCharacter={false} pickFirst={false} transform={able}
-        emptyPanel="Pick a build to show only it, with its capsules." />
+        emptyPanel="Pick a build to show only it, with its capsules." columnKeys={columnKeys} />
     </div>
   );
 }

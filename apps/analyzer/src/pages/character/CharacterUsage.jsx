@@ -3,6 +3,7 @@ import HeaderFigure from '../../components/HeaderFigure.jsx';
 import TeamLogo from '../../components/TeamLogo.jsx';
 import TierScorePill from '../../components/TierScorePill.jsx';
 import ChipMenu from '../../shell/ChipMenu.jsx';
+import ColumnsMenu from '../../shell/ColumnsMenu.jsx';
 import StatTable from '../../shell/StatTable.jsx';
 import { useIsPhone, useTableSize, PICKED_COLUMNS, pickedWidth } from '../../shell/useMediaQuery.js';
 import { usePickedColumns, pickerChip } from '../../shell/usePickedColumns.js';
@@ -10,7 +11,9 @@ import { filterAggregatedData } from '../../utils/aggregation/filterAggregated.j
 import { isProvisionalTier, fadesThinSamples } from '../../utils/performanceTier.js';
 import { POSITION_NAMES, positionLabel } from '../../utils/positions.js';
 import { teamName } from '../../utils/teams.js';
-import { CHAR_STATS, DEFAULT_PHONE_STATS, statByKey } from '../characters/characterRows.js';
+import {
+  CHAR_STATS, DEFAULT_PHONE_STATS, statByKey, CHAR_COLUMNS, DEFAULT_COLUMNS, COLUMN_PRESETS, columnByKey,
+} from '../characters/characterRows.js';
 
 /** The same picks as the Characters table: one choice per viewer. */
 const PHONE_COLS_KEY = 'szl.analyzer.characters.phoneCols';
@@ -23,7 +26,8 @@ const TITLE = 'mb-2 text-[11px] font-semibold uppercase leading-4 tracking-wider
  * The Character page's Usage tab: how the character was fielded. Four facts
  * (the team that used it most, its usual position, AI strategy and map), then
  * its figures by position and by team as the Characters table draws them
- * (shell/StatTable.jsx, the same columns, win % last), each row recomputed by
+ * (shell/StatTable.jsx, the same columns and Columns menu, win % last; the
+ * picks are this visit's only, like the tab), each row recomputed by
  * the leaderboard's own filter from that position's or team's matches, so the
  * numbers are the ones the Characters table would show for that cut.
  *
@@ -45,6 +49,8 @@ export default function CharacterUsage({
   const n = PICKED_COLUMNS[size] || 0;
   const [picked, setPicked] = usePickedColumns(PHONE_COLS_KEY, DEFAULT_PHONE_STATS, statByKey);
   const [pickerOpen, setPickerOpen] = useState(null);
+  const [columnKeys, setColumnKeys] = useState(DEFAULT_COLUMNS);
+  const [columnsOpen, setColumnsOpen] = useState(false);
 
   const cut = (base, keep, extra) => {
     const matches = ((base || {}).matches || []).filter(keep);
@@ -63,7 +69,8 @@ export default function CharacterUsage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teamsRow, charMap]);
 
-  const stats = compact ? picked.slice(0, n).map(statByKey).filter(Boolean) : CHAR_STATS;
+  const stats = compact ? picked.slice(0, n).map(statByKey).filter(Boolean) : columnKeys.map(columnByKey).filter(Boolean);
+  const roomy = !compact && columnKeys.length > DEFAULT_COLUMNS.length;
   const columns = (first, cell) => {
     const fade = rows => fadesThinSamples(rows);
     return rows => [
@@ -100,6 +107,12 @@ export default function CharacterUsage({
         ))}
       </div>
 
+      {!compact && (
+        <div className="mb-3 flex justify-end">
+          <ColumnsMenu columns={CHAR_COLUMNS} selected={columnKeys} presets={COLUMN_PRESETS} onChange={setColumnKeys}
+            isPhone={false} open={columnsOpen} onOpenChange={setColumnsOpen} />
+        </div>
+      )}
       {compact && (
         <div className="mb-3 flex justify-end gap-1.5">
           {[...Array(n).keys()].map(slot => (
@@ -112,13 +125,13 @@ export default function CharacterUsage({
       {/* A row is a filter: a single row can only be picked away, so it still
           toggles, which is how a cut from elsewhere is removed here too. */}
       <div className={TITLE}>By position</div>
-      <StatTable columns={posColumns(positions)} rows={positions} isPhone={compact} faded={thin(positions)}
+      <StatTable columns={posColumns(positions)} rows={positions} isPhone={compact} faded={thin(positions)} roomy={roomy}
         onPick={onPos ? r => onPos(r.pos) : null} selected={pos ? `pos${pos}` : null} />
 
       {teams.length > 0 && (
         <>
           <div className={`${TITLE} mt-5`}>By team</div>
-          <StatTable columns={teamColumns(teams)} rows={teams} isPhone={compact} faded={thin(teams)}
+          <StatTable columns={teamColumns(teams)} rows={teams} isPhone={compact} faded={thin(teams)} roomy={roomy}
             onPick={onTeam ? r => onTeam(r.tag) : null} selected={team ? `team-${team}` : null} />
         </>
       )}

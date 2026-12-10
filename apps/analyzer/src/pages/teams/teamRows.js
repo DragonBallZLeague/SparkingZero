@@ -219,9 +219,71 @@ export function rosterRows(source) {
       efficiency: a.avgDamageEfficiency || 0,
       winRate: ms.length ? (ms.filter(m => m.won).length / ms.length) * 100 : 0,
       positions,
+      src: a,
     };
   });
 }
+
+/**
+ * Every column the Team page's Roster offers in its Columns menu (2026-12-09),
+ * read from the character's own entry for this team (`src`, its
+ * characterAverages): the Standard set first (today's columns), then the
+ * Teams table's groups. Win % stays last, the league's rule for one character.
+ * Keys are in shared links (`cols`): do not rename.
+ */
+const own = field => r => (r.src && r.src[field]) || 0;
+const ownRate = (hit, thrown) => r => { const t = own(thrown)(r); return t > 0 ? (100 * own(hit)(r)) / t : null; };
+const fmt2 = v => (v || 0).toFixed(2);
+const ownCount = (key, label, short, group, field, fmt = fmt2, title = '') => ({ key, label, short, group, get: own(field), fmt, title: title || `${label} a match` });
+export const ROSTER_COLUMNS = [
+  { key: 'score', label: 'Score', group: 'Roster', get: r => r.combatPerformanceScore || 0 },
+  { key: 'matches', label: 'Matches', short: 'Games', group: 'Roster', get: r => r.matchCount || 0 },
+  { key: 'p1', label: 'Starter', group: 'Roster', get: r => r.positions[1], title: 'Matches it played as Starter' },
+  { key: 'p2', label: 'Middle', group: 'Roster', get: r => r.positions[2], title: 'Matches it played as Middle' },
+  { key: 'p3', label: 'Anchor', group: 'Roster', get: r => r.positions[3], title: 'Matches it played as Anchor' },
+  { key: 'dmg', label: 'Avg damage', group: 'Combat', get: r => r.avgDamage || 0, fmt: fmtInt },
+  { key: 'eff', label: 'Efficiency', short: 'Eff', group: 'Combat', get: r => r.efficiency || 0, fmt: v => `${(v || 0).toFixed(2)}×` },
+  { key: 'taken', label: 'Avg taken', short: 'Taken', group: 'Combat', get: own('avgDamageTaken'), fmt: fmtInt },
+  { key: 'dps', label: 'DPS', short: 'DPS', group: 'Combat', get: own('avgDamagePerSecond'), fmt: fmtInt, title: 'Damage a second' },
+  { key: 'hp', label: 'HP kept', short: 'HP', group: 'Combat', get: r => 100 * own('avgHealthRetention')(r), fmt: v => `${Math.round(v || 0)}%`, title: 'HP left at the end of a match, of its maximum' },
+  ownCount('kos', 'KOs', 'KOs', 'Combat', 'avgKills', fmt2, 'Opponents knocked out a match'),
+  { key: 'combo', label: 'Best combo', short: 'Combo', group: 'Combat', get: own('avgMaxComboDamage'), fmt: fmtInt, title: 'Its biggest combo a match, in damage' },
+  ownCount('supers', 'Supers', 'Sup', 'Moves', 'avgSpecialMoves', fmt1, 'Super 1 and 2 thrown a match'),
+  { key: 'suphit', label: 'Super hit %', short: 'Sup %', group: 'Moves', get: r => { const t = own('avgS1Blast')(r) + own('avgS2Blast')(r); return t > 0 ? (100 * (own('avgS1Hit')(r) + own('avgS2Hit')(r))) / t : null; }, fmt: fmtRate, title: 'Super 1 and 2 hits over throws' },
+  ownCount('ults', 'Ultimates', 'Ults', 'Moves', 'avgUltimates'),
+  { key: 'ulthit', label: 'Ultimate hit %', short: 'Ult %', group: 'Moves', get: ownRate('avgUltHit', 'avgUltBlast'), fmt: fmtRate, title: 'Ultimate hits over throws' },
+  ownCount('kib', 'Ki blasts', 'Ki', 'Moves', 'avgEnergyBlasts', fmt1),
+  { key: 'skills', label: 'Skills', short: 'Skills', group: 'Moves', get: r => own('avgEXA1')(r) + own('avgEXA2')(r), fmt: fmt2, title: 'Skills used a match' },
+  ownCount('throws', 'Throws', 'Throws', 'Attack', 'avgThrows'),
+  ownCount('spark', 'Sparkings', 'Spark', 'Attack', 'avgSparking'),
+  ownCount('vanish', 'Vanishing attacks', 'Vanish', 'Attack', 'avgVanishingAttacks'),
+  ownCount('homing', 'Dragon homing', 'Homing', 'Attack', 'avgDragonHoming'),
+  ownCount('guards', 'Guards', 'Guards', 'Defense', 'avgGuards', fmt1),
+  ownCount('zc', 'Z-counters', 'Z-C', 'Defense', 'avgZCounters'),
+  ownCount('sc', 'Super counters', 'S-C', 'Defense', 'avgSuperCounters'),
+  ownCount('rc', 'Revenge counters', 'R-C', 'Defense', 'avgRevengeCounters'),
+  ownCount('tags', 'Tags', 'Tags', 'Defense', 'avgTags', fmt2, 'Times tagged out a match'),
+  ownCount('charges', 'Ki charges', 'Charge', 'Mechanics', 'avgCharges', fmt1),
+  ownCount('speed', 'Speed impacts', 'Impact', 'Mechanics', 'avgSpeedImpacts'),
+  { key: 'speedwin', label: 'Speed impact win %', short: 'Imp %', group: 'Mechanics', get: ownRate('avgSpeedImpactWins', 'avgSpeedImpacts'), fmt: fmtRate, title: 'Speed impacts won over fought' },
+  { key: 'win', label: 'Win %', group: 'Combat', get: r => r.winRate || 0, title: 'Its matches won: mostly the team around it' },
+];
+export const rosterColumnByKey = key => ROSTER_COLUMNS.find(c => c.key === key) || null;
+export const ROSTER_DEFAULT_COLUMNS = ['score', 'matches', 'p1', 'p2', 'p3', 'dmg', 'eff', 'win'];
+const ROSTER_GROUPS = ['Combat', 'Moves', 'Attack', 'Defense', 'Mechanics'];
+export const ROSTER_COLUMN_PRESETS = [
+  { label: 'Standard', keys: ROSTER_DEFAULT_COLUMNS },
+  ...ROSTER_GROUPS.map(g => ({ label: g, keys: ['score', 'matches', ...ROSTER_COLUMNS.filter(c => c.group === g && c.key !== 'win').map(c => c.key)] })),
+  { label: 'Everything', keys: ROSTER_COLUMNS.map(c => c.key) },
+];
+
+/** The Opponents tab's columns: the Teams table's, its Standard set the tab's own seven. */
+export const OPP_DEFAULT_COLUMNS = ['win', 'dmg', 'taken', 'eff', 'dps', 'hp', 'time'];
+export const OPP_COLUMN_PRESETS = [
+  { label: 'Standard', keys: OPP_DEFAULT_COLUMNS },
+  ...TEAM_COLUMN_GROUPS.map(g => ({ label: g, keys: TEAM_COLUMNS.filter(c => c.group === g).map(c => c.key) })),
+  { label: 'Everything', keys: TEAM_COLUMNS.map(c => c.key) },
+];
 
 /** A match's display name: its file name without folders or extension. */
 export const matchName = fileName => String(fileName || '').split('/').pop().replace(/\.json$/i, '');
