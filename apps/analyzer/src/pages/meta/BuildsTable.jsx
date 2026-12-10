@@ -11,7 +11,7 @@ import { useTableSize } from '../../shell/useMediaQuery.js';
 
 /** From here the row layout fits; narrower (a phone, a small tablet), the phone's. */
 const FULL_FROM = 820;
-import { capsuleBreakdown } from './buildRows.js';
+import { capsuleBreakdown, BUILD_COLUMNS, BUILD_DEFAULT_COLUMNS, buildValue } from './buildRows.js';
 import { fadesThinSamples } from '../../utils/performanceTier.js';
 
 /**
@@ -128,6 +128,8 @@ function SidePanel({ build, idFor, buildLinkFor, openLabel, highlight, empty = '
 export default function BuildsTable({
   rows, shown, onMore, sort, dir, onSort, isWide, selected, onPick, expanded, idFor, buildLinkFor, highlight,
   showCharacter = true, openLabel = null, transform = false,
+  // The Columns menu's picks (Meta); the table's own four by default.
+  columnKeys = BUILD_DEFAULT_COLUMNS,
   // Whether the side panel shows the first row while none is picked (Meta), or
   // `emptyPanel` (the Character page, where a picked row is a filter).
   pickFirst = true, emptyPanel = undefined,
@@ -192,10 +194,20 @@ export default function BuildsTable({
     ...(showCharacter ? [{ key: 'character', label: 'Character', align: 'left', width: 'minmax(150px,1fr)', sort: false, cell: character }] : []),
     { key: 'build', label: 'Build', align: 'left', width: 'minmax(210px,1.6fr)', sort: false,
       cell: b => buildCell(b, 'min-w-[40px] max-w-[120px]') },
-    uses('44px'),
-    figure('dmg', 'Avg dmg', '70px', b => <div className={num}>{fmtInt(b.dmg)}</div>),
-    eff('52px'), score('66px'), ...trans('52px'),
-    figure('win', 'Win %', '48px', b => <div className="text-right text-[14px] text-slate-400 tabular-nums">{Math.round(b.win)}%</div>),
+    // The picked figures in the catalogue's order, Score (and Trans) before Win %, which stays last.
+    ...columnKeys.filter(k => k !== 'win').map(k => {
+      if (k === 'uses') return uses('44px');
+      if (k === 'dmg') return figure('dmg', 'Avg dmg', '70px', b => <div className={num}>{fmtInt(b.dmg)}</div>);
+      if (k === 'eff') return eff('52px');
+      const c = BUILD_COLUMNS.find(x => x.key === k);
+      if (!c || !c.get) return null;
+      return {
+        ...figure(k, c.label, 'minmax(64px,1fr)', b => { const v = buildValue(b, k); return <div className={num}>{v === null ? '–' : c.fmt(v)}</div>; }),
+        title: c.title,
+      };
+    }).filter(Boolean),
+    score('66px'), ...trans('52px'),
+    ...(columnKeys.includes('win') ? [figure('win', 'Win %', '48px', b => <div className="text-right text-[14px] text-slate-400 tabular-nums">{Math.round(b.win)}%</div>)] : []),
   ];
 
   // Narrower than the side panel's width, a row opens its capsules under it,
@@ -212,7 +224,8 @@ export default function BuildsTable({
     <StatTable columns={columns} rows={rows} rowKey={b => b.id} sort={sort} dir={dir} onSort={onSort}
       onPick={b => onPick(b.id)} selected={sel ? sel.id : null}
       expanded={isWide ? null : expanded} renderExpanded={isWide ? null : detail}
-      shown={shown} onMore={onMore} isPhone={isPhone} empty="No builds match." />
+      shown={shown} onMore={onMore} isPhone={isPhone} empty="No builds match."
+      roomy={columnKeys.length > BUILD_DEFAULT_COLUMNS.length} />
   );
 
   if (!isWide) return table;

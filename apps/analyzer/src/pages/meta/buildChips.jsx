@@ -46,7 +46,7 @@ export function buildChips({ builds, filters, update, idFor, defaultFloor }) {
       multi: false,
       selected: String(filters.floor),
       set: filters.floor > 1,
-      label: filters.floor > 1 ? `Used ${filters.floor}+ times` : 'Uses',
+      label: filters.floor > 1 ? `${filters.floor}+` : 'Uses',
       options: FLOORS.map(f => ({
         v: String(f),
         l: f > 1 ? `Used ${f}+ times` : 'Any number of uses',

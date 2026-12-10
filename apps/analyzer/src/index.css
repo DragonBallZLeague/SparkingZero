@@ -112,3 +112,16 @@ button:focus-visible, a:focus-visible, [role="tab"]:focus-visible {
 ::-webkit-scrollbar-thumb { background: #374151; border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: #4b5563; }
 .overflow-x-auto::-webkit-scrollbar { display: none; }
+
+/* Wide tables (shell/StatTable.jsx, 2026-12-09): pinned cells take the row's
+   colour, so the columns scrolling under them never show through; the last
+   one casts a shadow once something is under it. The bottom scrollbar is
+   visible on purpose, against the thin bars elsewhere. */
+.szl-frozen { background-color: var(--surface, #1a2031); }
+.szl-row:hover > .szl-frozen { background-image: linear-gradient(rgba(148, 163, 184, .05), rgba(148, 163, 184, .05)); }
+.szl-row-on > .szl-frozen { background-image: linear-gradient(rgba(249, 115, 22, .12), rgba(249, 115, 22, .12)); }
+.szl-scrolled .szl-frozen-last { box-shadow: 8px 0 10px -8px rgba(0, 0, 0, .75); }
+.szl-hbar { scrollbar-width: auto; scrollbar-color: #56627a #1a2031; }
+.szl-hbar::-webkit-scrollbar { display: block; height: 12px; }
+.szl-hbar::-webkit-scrollbar-track { background: #1a2031; }
+.szl-hbar::-webkit-scrollbar-thumb { background: #56627a; border-radius: 6px; border: 3px solid #1a2031; }

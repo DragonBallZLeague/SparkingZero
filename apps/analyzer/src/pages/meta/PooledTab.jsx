@@ -60,6 +60,7 @@ export default function PooledTab({
   score = true,
   open = null,
   onOpen = null,
+  roomy = false,
   pinned = [],
   fullFrom = FULL_FROM,
 }) {
@@ -107,7 +108,7 @@ export default function PooledTab({
   const table = (
     <StatTable columns={columns} rows={rows} sort={sort} dir={dir} onSort={onSort} onPick={onPick}
       faded={fade || fadeRow ? r => (fade && isProvisionalTier(r)) || !!(fadeRow && fadeRow(r)) : null} isPhone={compact} empty={empty} shown={shown} onMore={() => setShown(n => n + PAGE)}
-      selected={sel ? sel.id : null} expanded={isWide ? null : expandedId}
+      selected={sel ? sel.id : null} expanded={isWide ? null : expandedId} roomy={roomy}
       renderExpanded={r => (below ? detail(r) : <div className="max-w-[520px]">{detail(r)}</div>)} />
   );
 

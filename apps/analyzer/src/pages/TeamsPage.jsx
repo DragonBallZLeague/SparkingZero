@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ExternalLink } from 'lucide-react';
 import { APPS } from '@szl/ui';
@@ -6,7 +6,12 @@ import TeamLogo from '../components/TeamLogo.jsx';
 import { useQueryUpdate } from '../shell/useQueryUpdate.js';
 import { useTableSize, pickedWidth } from '../shell/useMediaQuery.js';
 import StatTable from '../shell/StatTable.jsx';
-import { TEAM_STATS, teamStatByKey, readTeamSort, sortTeams } from './teams/teamRows.js';
+import ColumnsMenu from '../shell/ColumnsMenu.jsx';
+import { readColumns, writeColumns } from './characters/characterRows.js';
+import {
+  teamStatByKey, readTeamSort, sortTeams,
+  TEAM_COLUMNS, TEAM_COLUMN_PRESETS, TEAM_DEFAULT_COLUMNS, teamColumnByKey,
+} from './teams/teamRows.js';
 
 /** The two stats a phone shows beside the team. */
 /** A phone's two figures, and a tablet's four (below FULL_FROM, where every column fits). */
@@ -33,6 +38,13 @@ export default function TeamsPage({ rows: allRows, linkFor, loading }) {
   const size = useTableSize(FULL_FROM);
   const isPhone = size !== 'full'; // the phone layout, on a tablet too
   const { sort, dir } = readTeamSort(params);
+  // The Columns menu's picks, in the link (`cols`), on a desktop.
+  const columnKeys = readColumns(params, TEAM_COLUMNS, TEAM_DEFAULT_COLUMNS);
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const setColumns = keys => update(p => {
+    writeColumns(p, keys, TEAM_COLUMNS, TEAM_DEFAULT_COLUMNS);
+    if (sort !== 'name' && sort !== 'win' && !keys.includes(sort)) { p.delete('sort'); p.delete('dir'); }
+  });
   const rows = useMemo(() => sortTeams(allRows, { sort, dir }), [allRows, sort, dir]);
 
   const onSort = key => update(p => {
@@ -51,7 +63,7 @@ export default function TeamsPage({ rows: allRows, linkFor, loading }) {
     );
   }
 
-  const stats = size === 'phone' ? PHONE_STATS.map(teamStatByKey) : size === 'tablet' ? TABLET_STATS.map(teamStatByKey) : TEAM_STATS;
+  const stats = size === 'phone' ? PHONE_STATS.map(teamStatByKey) : size === 'tablet' ? TABLET_STATS.map(teamStatByKey) : columnKeys.map(teamColumnByKey);
   const record = r => `${r.wins}–${r.losses}`;
   const columns = [
     ...(isPhone ? [] : [{
@@ -81,8 +93,14 @@ export default function TeamsPage({ rows: allRows, linkFor, loading }) {
 
   return (
     <div>
+      {!isPhone && (
+        <div className="mb-3 flex justify-end">
+          <ColumnsMenu columns={TEAM_COLUMNS} selected={columnKeys} presets={TEAM_COLUMN_PRESETS} onChange={setColumns}
+            isPhone={false} open={columnsOpen} onOpenChange={setColumnsOpen} />
+        </div>
+      )}
       <StatTable columns={columns} rows={rows} pool={allRows} rowKey={r => r.tag} sort={sort} dir={dir} onSort={onSort}
-        linkFor={r => linkFor(r.tag)} isPhone={isPhone} />
+        linkFor={r => linkFor(r.tag)} isPhone={isPhone} roomy={columnKeys.length > TEAM_DEFAULT_COLUMNS.length} />
       {/* Standings stay the website's (the redesign plan): linked, not duplicated. */}
       <p className="mt-2.5 mb-0 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
         <span>Each team's figures are its top 5 characters' by score, per match.</span>

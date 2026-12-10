@@ -6,6 +6,8 @@ import { useQueryUpdate } from '../../shell/useQueryUpdate.js';
 import { capsuleTypeColor } from '../../utils/overviewPalette.js';
 import { POSITION_NAMES } from '../../utils/positions.js';
 import PooledTab from './PooledTab.jsx';
+import { useMetaStatsView } from './statsView.jsx';
+import { readMinMatches, atLeastUses } from '../../shell/rowFilters.js';
 import { Box, DataSignal, PooledTiles, POOLED_FIGURES, UsedMostBy, fmtInt, pct, tone } from './detailParts.jsx';
 import { readAiSort, sortAiRows } from './aiRows.js';
 import { MIN_OTHER } from './aiShift.js';
@@ -254,16 +256,23 @@ export default function CapsulesTab({ aggregated, charMap, idFor, linkFor }) {
   const update = useQueryUpdate();
   const filters = readCapsuleFilters(params);
   const filterKey = JSON.stringify(filters);
-  const { sort, dir } = readAiSort(params, capsuleStatByKey, { score: false });
+  // Build Usage (the build type shares), or in the Stats view the Characters page's Stats columns (still no Score).
+  const sv = useMetaStatsView('Build Usage');
+  const statFor = sv.stats ? (key => sv.columns.find(c => c.key === key) || null) : capsuleStatByKey;
+  const { sort, dir } = readAiSort(params, statFor, { score: false });
   const [query, setQuery] = useState('');
   const q = query.trim().toLowerCase();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const stableFilters = useMemo(() => filters, [filterKey]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const pool = useMemo(() => capsuleRows(aggregated, filters, charMap), [aggregated, filterKey, charMap]);
+  const allRows = useMemo(() => capsuleRows(aggregated, filters, charMap), [aggregated, filterKey, charMap]);
+  // The filter bar's floor counts a capsule's own uses here (rowFilters.js atLeastUses).
+  const floor = readMinMatches(params);
+  const pool = useMemo(() => atLeastUses(allRows, floor), [allRows, floor]);
   // Who was on each side, for the Transformations box's fusion check.
   const ctx = useMemo(() => ({ idFor, lineups: lineupIndex(aggregated, idFor) }), [aggregated, idFor]);
-  const rows = useMemo(() => sortAiRows(pool.filter(r => capsuleMatchesQuery(r, q)), { sort, dir }, capsuleStatByKey), [pool, q, sort, dir]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const rows = useMemo(() => sortAiRows(pool.filter(r => capsuleMatchesQuery(r, q)), { sort, dir }, statFor), [pool, q, sort, dir, sv.stats, sv.columns.length]);
   const varied = new Set(pool.map(r => r.quality)).size > 1;
 
   const onSort = key => update(p => {
@@ -277,7 +286,9 @@ export default function CapsulesTab({ aggregated, charMap, idFor, linkFor }) {
   return (
     <PooledTab rows={rows} sort={sort} dir={dir} onSort={onSort} resetKey={filterKey + q}
       nameLabel="Capsule" noun="capsules" score={false} below
-      stats={CAPSULE_COLUMNS} phone={{ key: 'szl.analyzer.capsules.phoneCols', defaults: CAPSULE_PHONE_DEFAULTS, byKey: capsuleStatByKey }}
+      roomy={sv.roomy}
+      stats={sv.stats ? sv.columns : CAPSULE_COLUMNS}
+      phone={sv.stats ? sv.phone : { key: 'szl.analyzer.capsules.phoneCols', defaults: CAPSULE_PHONE_DEFAULTS, byKey: capsuleStatByKey }}
       afterName={varied ? [{
         key: 'data', label: 'Data', width: '48px', sort: false, title: 'Data quality: uses and characters',
         cell: r => <div className="flex justify-center"><DataSignal level={r.quality} title={qualityTitle(r)} /></div>,
@@ -285,7 +296,9 @@ export default function CapsulesTab({ aggregated, charMap, idFor, linkFor }) {
       fadeRow={varied ? r => r.quality === 'Low' : null}
       empty={q ? `No capsule in this scope matches “${query.trim()}”.` : 'No capsules match these filters.'}
       controls={(
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {sv.switcher}
+          {sv.menu}
           <SearchBox value={query} onChange={setQuery} placeholder="Search capsules and effects" className="w-full sm:w-[300px]" />
           <span className="hidden whitespace-nowrap text-[13px] text-slate-400 sm:inline">
             <b className="font-semibold text-white">{rows.length}</b> capsule{rows.length === 1 ? '' : 's'}
@@ -299,19 +312,19 @@ export default function CapsulesTab({ aggregated, charMap, idFor, linkFor }) {
             <span className="truncate text-[13px] font-semibold leading-[1.25] text-slate-50 sm:text-[14px]">{r.name}</span>
           </div>
           <div className="mt-[3px] flex min-w-0 items-center gap-1.5 pl-4 text-[12px] text-slate-400">
-            <span className="truncate">{r.type} · {r.cost} cost{compact ? '' : ` · ${characters(r)}`}</span>
-            {compact && varied && <><span aria-hidden>·</span><DataSignal level={r.quality} title={qualityTitle(r)} /></>}
+            <span className="truncate">{r.type}, {r.cost} cost{compact ? '' : `, ${characters(r)}`}</span>
+            {compact && varied && <DataSignal level={r.quality} title={qualityTitle(r)} />}
           </div>
         </div>
       )}
       title={r => (
         <>
           <div className="flex items-center gap-2 text-[15px] font-semibold leading-[1.25] text-slate-50"><Dot type={r.type} />{r.name}</div>
-          <div className="mt-1 pl-4 text-[12px] text-slate-400">{r.type} · {r.cost} cost</div>
+          <div className="mt-1 pl-4 text-[12px] text-slate-400">{r.type}, {r.cost} cost</div>
         </>
       )}
       detail={r => <CapsuleDetail row={r} pool={pool} aggregated={aggregated} filters={stableFilters} ctx={ctx} idFor={idFor} linkFor={linkFor} />}
-      footnote={`Build type columns: the share of that type's builds here that run the capsule.${
+      footnote={`${sv.stats ? "Each capsule's figures over every build that ran it, read as if they were one character's (the Characters page's columns)." : "Build type columns: the share of that type's builds here that run the capsule."}${
         varied ? '' : ` Every capsule here has ${pool[0] ? pool[0].quality : 'the same'} data, so none is marked.`}`} />
   );
 }

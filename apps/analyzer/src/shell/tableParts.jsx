@@ -8,7 +8,8 @@ import { Search, X } from 'lucide-react';
  */
 
 /** A header cell's type: small caps, one line-height, so buttons and plain cells share a baseline. */
-export const HEAD = 'text-[11px] leading-4 font-semibold uppercase tracking-[.04em] whitespace-nowrap';
+// Headers wrap onto a second line when a column is narrower than its name (a table with many columns, 2026-12-09).
+export const HEAD = 'text-[11px] leading-4 font-semibold uppercase tracking-[.04em] whitespace-normal [overflow-wrap:normal]';
 
 /** A sortable header cell: orange while it is the sort, with the direction's arrow; `title` says what the column is. */
 export function SortHead({ label, on, dir, onClick, left = false, title }) {

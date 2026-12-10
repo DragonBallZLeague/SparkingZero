@@ -11,6 +11,8 @@ import { styleColor, capsuleTypeColor } from '../../utils/overviewPalette.js';
 import { lineupIndex } from '../../utils/transformation.js';
 import { BuildPill } from '../character/overview/BuildPicker.jsx';
 import PooledTab, { FULL_FROM } from './PooledTab.jsx';
+import { useMetaStatsView } from './statsView.jsx';
+import { readMinMatches, atLeastUses } from '../../shell/rowFilters.js';
 import {
   Box, DataSignal, PooledTiles, POOLED_FIGURES, UsedMostBy, tone, fmtInt, pct, pts,
 } from './detailParts.jsx';
@@ -550,7 +552,10 @@ export default function AIStrategiesTab({ aggregated, charMap, idFor, linkFor })
   const stableFilters = useMemo(() => filters, [filterKey]);
   const lineups = useMemo(() => lineupIndex(aggregated, idFor), [aggregated, idFor]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const pool = useMemo(() => aiStrategyRows(aggregated, filters, charMap, { idFor, lineups }), [aggregated, filterKey, charMap, idFor, lineups]);
+  const allRows = useMemo(() => aiStrategyRows(aggregated, filters, charMap, { idFor, lineups }), [aggregated, filterKey, charMap, idFor, lineups]);
+  // The filter bar's floor counts a strategy's own uses here (rowFilters.js atLeastUses).
+  const floor = readMinMatches(params);
+  const pool = useMemo(() => atLeastUses(allRows, floor), [allRows, floor]);
   const act = readAiActions(params);
   const actKey = act.join(',');
   const acting = act.length > 0;
@@ -568,8 +573,10 @@ export default function AIStrategiesTab({ aggregated, charMap, idFor, linkFor })
     : AI_COLUMNS.filter(c => c.key !== 'transform');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const actionCols = useMemo(() => act.map(k => actionColumn(k, single)), [actKey, single]);
-  // Uses (AI_COLUMNS' first), the action columns, then the styles and Transform.
-  const columns = [base[0], ...actionCols, ...base.slice(1)];
+  // Uses (AI_COLUMNS' first), the action columns, then the styles and Transform;
+  // or, in the Stats view, the Characters page's Stats columns over the pooled rows.
+  const sv = useMetaStatsView('Styles');
+  const columns = sv.stats ? sv.columns : [base[0], ...actionCols, ...base.slice(1)];
   const statFor = key => columns.find(c => c.key === key) || null;
   const { sort, dir } = readAiSort(params, statFor);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -621,7 +628,8 @@ export default function AIStrategiesTab({ aggregated, charMap, idFor, linkFor })
   };
   const controls = (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <ChipMenu isPhone={isPhone} open={actOpen} onOpenChange={setActOpen} chip={actionChip} />
+      {sv.switcher}
+      {sv.stats ? sv.menu : <ChipMenu isPhone={isPhone} open={actOpen} onOpenChange={setActOpen} chip={actionChip} />}
       {widen}
     </div>
   );
@@ -629,8 +637,9 @@ export default function AIStrategiesTab({ aggregated, charMap, idFor, linkFor })
   return (
     <PooledTab rows={rows} sort={sort} dir={dir} onSort={onSort} resetKey={filterKey + rows.length}
       nameLabel="AI strategy" noun="strategies" empty="No AI strategies match these filters." controls={controls} open={open} onOpen={onOpen}
-      stats={columns} phone={{ key: 'szl.analyzer.ai.phoneCols', defaults: AI_PHONE_DEFAULTS, byKey: statFor }} below
-      pinned={actionCols} fullFrom={FULL_FROM + ACTION_COLUMN_ROOM * act.length}
+      roomy={sv.roomy}
+      stats={columns} phone={sv.stats ? sv.phone : { key: 'szl.analyzer.ai.phoneCols', defaults: AI_PHONE_DEFAULTS, byKey: statFor }} below
+      pinned={sv.stats ? [] : actionCols} fullFrom={sv.stats ? FULL_FROM : FULL_FROM + ACTION_COLUMN_ROOM * act.length}
       afterName={varied ? [{
         key: 'data', label: 'Data', width: '48px', sort: false, title: 'Data quality: uses and characters',
         cell: r => <div className="flex justify-center"><DataSignal level={r.quality} title={qualityTitle(r)} /></div>,
@@ -643,7 +652,7 @@ export default function AIStrategiesTab({ aggregated, charMap, idFor, linkFor })
           <div className="truncate text-[13px] font-semibold leading-[1.25] text-slate-50 sm:text-[14px]">{r.name}</div>
           <div className="mt-[3px] flex items-center gap-1.5 text-[12px] text-slate-400">
             {characters(r)}
-            {compact && varied && <><span aria-hidden>·</span><DataSignal level={r.quality} title={qualityTitle(r)} /></>}
+            {compact && varied && <DataSignal level={r.quality} title={qualityTitle(r)} />}
           </div>
         </div>
       )}
@@ -652,7 +661,8 @@ export default function AIStrategiesTab({ aggregated, charMap, idFor, linkFor })
         <AIDetail row={r} pool={pool} aggregated={aggregated} filters={stableFilters} charMap={charMap} idFor={idFor} linkFor={linkFor}
           act={act} onToggleAction={onToggleAction} />
       )}
-      footnote={`${acting ? `Action columns: ${single ? 'its rate a minute on each AI' : 'the change a minute against the same characters on their other AI strategies'}. ` : ''
+      footnote={sv.stats ? `Each strategy's figures over every match run with it, read as if they were one character's (the Characters page's columns).${
+        varied ? '' : ` Every strategy here has ${pool[0] ? pool[0].quality : 'the same'} data, so none is marked.`}` : `${acting ? `Action columns: ${single ? 'its rate a minute on each AI' : 'the change a minute against the same characters on their other AI strategies'}. ` : ''
       }Style columns: the places a strategy moves its characters in the league's ranking for that style, against the same characters on their other AI strategies. ${
         transforms ? `Transform: how many points more often they transform or fuse on it${
           allThin ? '; every figure here rests on little data, so none is faded' : ', faded where that rests on little data'}.`

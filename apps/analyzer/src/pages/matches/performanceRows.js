@@ -114,6 +114,38 @@ export const PERF_STATS = [
 export const perfStatByKey = key => PERF_STATS.find(s => s.key === key) || null;
 export const statsOfGroup = group => PERF_STATS.filter(s => s.group === group);
 
+/**
+ * Every column the Columns menu offers (2026-12-09): the figures by group,
+ * with the Build group's two text columns (Build, AI strategy) before them;
+ * `group` is the menu's heading. Its presets are each group and Everything.
+ */
+export const PERF_TEXT_COLUMNS = { build: { key: 'build', label: 'Build' }, ai: { key: 'ai', label: 'AI strategy' } };
+// The Build group reads build, AI, the forms path, then its figures.
+export const groupKeys = g => (g === 'build'
+  ? ['build', 'ai', 'forms', ...statsOfGroup(g).filter(s => s.key !== 'forms').map(s => s.key)]
+  : statsOfGroup(g).map(s => s.key));
+export const PERF_COLUMNS = PERF_GROUPS.flatMap(g => groupKeys(g.id).map(k => ({ ...(PERF_TEXT_COLUMNS[k] || perfStatByKey(k)), group: g.label })));
+export const PERF_DEFAULT_COLUMNS = groupKeys('combat');
+export const PERF_COLUMN_PRESETS = [
+  ...PERF_GROUPS.map(g => ({ label: g.label, keys: groupKeys(g.id) })),
+  { label: 'Everything', keys: PERF_COLUMNS.map(c => c.key) },
+];
+/** `cols`: a group's id (the old Columns switch's links) or the picked keys. */
+export function readPerfColumns(params) {
+  const raw = params.get('cols');
+  if (PERF_GROUPS.some(g => g.id === raw)) return groupKeys(raw);
+  const want = new Set((raw || '').split(',').map(s => s.trim()).filter(Boolean));
+  const keys = PERF_COLUMNS.filter(c => want.has(c.key)).map(c => c.key);
+  return keys.length ? keys : PERF_DEFAULT_COLUMNS;
+}
+/** Writes the picked keys in the catalogue's order, a lone group as its id, the default as nothing. */
+export function writePerfColumns(params, keys) {
+  const ordered = PERF_COLUMNS.filter(c => keys.includes(c.key)).map(c => c.key);
+  const group = PERF_GROUPS.find(g => groupKeys(g.id).join(',') === ordered.join(','));
+  if (!ordered.length || ordered.join(',') === PERF_DEFAULT_COLUMNS.join(',')) params.delete('cols');
+  else params.set('cols', group ? group.id : ordered.join(','));
+}
+
 /** The stats a compact table shows before anyone picks (a phone the first two, a tablet all four). */
 export const DEFAULT_PHONE_STATS = ['dmg', 'eff', 'dps', 'hp'];
 

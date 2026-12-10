@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQueryUpdate } from './useQueryUpdate.js';
 import {
-  parseScope, writeScope, hasScopeParams, defaultScope, scopePaths,
+  parseScope, writeScope, hasScopeParams, defaultScope, scopePaths, legacyTeamParam,
 } from './scopeModel.js';
 
 /**
@@ -41,6 +41,13 @@ export function useScope(enabled = true) {
       .catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
   }, []);
+
+  // An old link's Team chip becomes Played for (2026-12-09), before anything loads.
+  const legacy = legacyTeamParam(searchParams);
+  useEffect(() => {
+    if (legacy === null) return;
+    update(prev => { const next = new URLSearchParams(prev); next.delete('team'); if (legacy && !next.get('for')) next.set('for', legacy); return next; });
+  }, [legacy, update]);
 
   const hasScope = hasScopeParams(searchParams);
   useEffect(() => {

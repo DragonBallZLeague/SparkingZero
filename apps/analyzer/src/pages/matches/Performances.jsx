@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import Segmented from '../../shell/Segmented.jsx';
+import ColumnsMenu from '../../shell/ColumnsMenu.jsx';
 import ChipMenu from '../../shell/ChipMenu.jsx';
 import StatTable from '../../shell/StatTable.jsx';
 import { PAGE, SearchBox } from '../../shell/tableParts.jsx';
@@ -9,8 +9,8 @@ import { useIsPhone, useMediaQuery, useTableSize, PICKED_COLUMNS } from '../../s
 import { usePickedColumns, pickerChip } from '../../shell/usePickedColumns.js';
 import { performanceColumns } from './performanceColumns.jsx';
 import {
-  PERF_GROUPS, PERF_STATS, DEFAULT_PHONE_STATS, perfStatByKey,
-  readPerfGroup, readPerfSort, readPerfFilters, filterPerformances, performanceMatchesQuery, sortPerformances,
+  PERF_STATS, DEFAULT_PHONE_STATS, perfStatByKey,
+  PERF_COLUMNS, PERF_COLUMN_PRESETS, PERF_DEFAULT_COLUMNS, readPerfColumns, writePerfColumns, readPerfSort, readPerfFilters, filterPerformances, performanceMatchesQuery, sortPerformances,
 } from './performanceRows.js';
 
 const PHONE_COLS_KEY = 'szl.analyzer.performances.phoneCols';
@@ -27,7 +27,7 @@ const FULL_FROM = 900;
  *
  *   - Filters are the scope bar's: its scope, then this view's own chips
  *     (Character, Played for, Position, Result; performanceChips.jsx).
- *   - The control row holds the search and a Columns switch between groups
+ *   - The control row holds the search and the Columns menu (any columns, each group a preset; was a switch between groups)
  *     of figures, the Match page detail's: Combat, Moves, Attack, Defense,
  *     Mechanics and Build, so the table stays one screen wide. Below 900px
  *     the switch gives way to two picked columns, as the Characters table
@@ -53,7 +53,9 @@ export default function Performances({ rows: all, linkFor, idFor, loading, viewS
   const [picked, setPicked] = usePickedColumns(PHONE_COLS_KEY, DEFAULT_PHONE_STATS, perfStatByKey);
   const [pickerOpen, setPickerOpen] = useState(null);
 
-  const group = readPerfGroup(params);
+  // The Columns menu's picks (`cols`; an old group link still opens its group).
+  const columnKeys = readPerfColumns(params);
+  const [columnsOpen, setColumnsOpen] = useState(false);
   const { sort, dir } = readPerfSort(params);
   const filters = readPerfFilters(params);
   const filterKey = JSON.stringify(filters);
@@ -66,11 +68,10 @@ export default function Performances({ rows: all, linkFor, idFor, loading, viewS
   const [shown, setShown] = useState(PAGE);
   useEffect(() => { setShown(PAGE); }, [filterKey, q, sort, dir, all]);
 
-  const setGroup = g => update(p => {
-    if (g === 'combat') p.delete('cols'); else p.set('cols', g);
-    // A sort on a column the new group does not show goes back to the default.
-    const s = perfStatByKey(sort);
-    if (s && s.group !== g) { p.delete('sort'); p.delete('dir'); }
+  const setColumns = keys => update(p => {
+    writePerfColumns(p, keys);
+    // A sort on a column taken away goes back to the default.
+    if (perfStatByKey(sort) && !keys.includes(sort)) { p.delete('sort'); p.delete('dir'); }
   });
   const onSort = key => update(p => {
     const byDefault = key === 'name' ? 'asc' : 'desc';
@@ -122,14 +123,15 @@ export default function Performances({ rows: all, linkFor, idFor, loading, viewS
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3">
             {viewSwitch}
-            <Segmented label="Columns" value={group} onChange={setGroup}
-              options={PERF_GROUPS.map(g => ({ value: g.id, label: g.label }))} />
+            <ColumnsMenu columns={PERF_COLUMNS} selected={columnKeys} presets={PERF_COLUMN_PRESETS} onChange={setColumns}
+              isPhone={isPhone} open={columnsOpen} onOpenChange={setColumnsOpen} />
           </div>
           <div className="flex items-center gap-3">{count}{search}</div>
         </div>
       )}
 
-      <StatTable columns={performanceColumns({ layout, group, picked: picked.slice(0, n), idFor, count: rows.length })}
+      <StatTable columns={performanceColumns({ layout, keys: columnKeys, picked: picked.slice(0, n), idFor, count: rows.length })}
+        roomy={columnKeys.length > PERF_DEFAULT_COLUMNS.length}
         rows={rows} pool={pool} sort={sort} dir={dir} onSort={onSort} linkFor={linkFor}
         shown={shown} onMore={() => setShown(n => n + PAGE)} isPhone={compact}
         empty={q ? `No performance in this scope matches “${query.trim()}”.` : 'No performance matches these filters.'} />

@@ -2,12 +2,14 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import Segmented from '../shell/Segmented.jsx';
 import { useQueryUpdate } from '../shell/useQueryUpdate.js';
-import { useIsPhone, useMediaQuery } from '../shell/useMediaQuery.js';
+import { useIsPhone, useMediaQuery, useTableSize } from '../shell/useMediaQuery.js';
 import { PAGE } from '../shell/tableParts.jsx';
 import AIStrategiesTab from './meta/AIStrategiesTab.jsx';
 import CapsulesTab from './meta/CapsulesTab.jsx';
 import BuildsTable from './meta/BuildsTable.jsx';
-import { META_TABS, readMetaTab, readBuildFilters, filterBuilds } from './meta/buildRows.js';
+import ColumnsMenu from '../shell/ColumnsMenu.jsx';
+import { readColumns, writeColumns } from './characters/characterRows.js';
+import { META_TABS, readMetaTab, readBuildFilters, filterBuilds, BUILD_COLUMNS, BUILD_COLUMN_PRESETS, BUILD_DEFAULT_COLUMNS } from './meta/buildRows.js';
 
 /** Where the capsule list moves from under a row to a side panel. */
 const WIDE_QUERY = '(min-width: 1180px)';
@@ -56,6 +58,19 @@ export default function MetaPage({
     if (id === 'builds') p.delete('tab'); else p.set('tab', id);
     p.delete('sort'); p.delete('dir'); p.delete('open'); p.delete('act');
   });
+  // The Builds table's Columns menu (`cols`, a desktop's).
+  // Below the table's full layout (820px) it shows its phone rows, which the menu does not change.
+  const buildsFull = useTableSize(820) === 'full';
+  const buildColumns = readColumns(params, BUILD_COLUMNS, BUILD_DEFAULT_COLUMNS);
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const setBuildColumns = keys => update(p => {
+    writeColumns(p, keys, BUILD_COLUMNS, BUILD_DEFAULT_COLUMNS);
+    if (!['score', 'uses'].includes(filters.sort) && !keys.includes(filters.sort)) { p.delete('sort'); p.delete('dir'); }
+  });
+  const columnsMenu = (
+    <ColumnsMenu columns={BUILD_COLUMNS} selected={buildColumns} presets={BUILD_COLUMN_PRESETS} onChange={setBuildColumns}
+      isPhone={false} open={columnsOpen} onOpenChange={setColumnsOpen} />
+  );
   const setGroup = g => update(p => { if (g === 'best') p.set('group', 'best'); else p.delete('group'); });
   const onSort = key => update(p => {
     const nextDir = filters.sort === key && filters.dir === 'desc' ? 'asc' : 'desc';
@@ -96,7 +111,7 @@ export default function MetaPage({
     <>
       <div className="mb-3.5 flex items-center justify-between gap-3 border-0 border-b border-solid border-gray-700">
         {tabs}
-        {tab === 'builds' && !isPhone && <div className="flex items-center gap-3.5 pb-1.5">{count}{group}</div>}
+        {tab === 'builds' && !isPhone && <div className="flex items-center gap-3.5 pb-1.5">{count}{group}{buildsFull && columnsMenu}</div>}
       </div>
       {tab === 'builds' && isPhone && <div className="mb-3 flex flex-wrap items-center justify-between gap-3">{count}{group}</div>}
     </>
@@ -122,7 +137,7 @@ export default function MetaPage({
         <BuildsTable rows={rows} shown={shown} onMore={() => setShown(n => n + PAGE)}
           sort={filters.sort} dir={filters.dir} onSort={onSort}
           isWide={isWide} selected={selected} expanded={expanded} onPick={onPick}
-          idFor={idFor} buildLinkFor={buildLinkFor} highlight={filters.caps} />
+          idFor={idFor} buildLinkFor={buildLinkFor} highlight={filters.caps} columnKeys={buildColumns} />
       )}
       {tab === 'ai' && <AIStrategiesTab aggregated={aggregated} charMap={charMap} idFor={idFor} linkFor={characterLinkFor} />}
       {tab === 'capsules' && <CapsulesTab aggregated={aggregated} charMap={charMap} idFor={idFor} linkFor={characterLinkFor} />}

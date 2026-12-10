@@ -1,5 +1,6 @@
 import { characterBuilds } from '../character/overview/characterBuilds.js';
 import { slugifyCharacterName } from '../../utils/characterSlug.js';
+import { CHAR_COLUMNS, COLUMN_GROUPS } from '../characters/characterRows.js';
 
 /**
  * The Meta page's Builds table: its rows, its URL params, and its filters. No
@@ -28,6 +29,8 @@ export function leagueBuilds(aggregated, charMap = {}) {
         dmg: row.avgDamage || 0,
         eff: row.efficiency || 0,
         win: row.winRate || 0,
+        // The build's own leaderboard row, for the Columns menu's other figures.
+        row,
         label: b.label,
         aiName: b.aiName,
         aiSlug: slug(b.aiName),
@@ -69,12 +72,34 @@ export const DEFAULT_FLOOR = 5;
  */
 export const BUILD_SORTS = ['uses', 'dmg', 'eff', 'score', 'win'];
 
+/**
+ * The Columns menu (2026-12-09): the Characters page's columns, read from each
+ * build's own row (its matches with exactly that build), with Uses for
+ * Matches. The table's own four (Uses, Avg damage, Efficiency, Win %) are the
+ * Standard preset; Score always shows, as on the Characters page.
+ */
+export const BUILD_COLUMNS = CHAR_COLUMNS.map(c => (c.key === 'matches' ? { key: 'uses', label: 'Uses', group: c.group } : c));
+export const BUILD_DEFAULT_COLUMNS = ['uses', 'dmg', 'eff', 'win'];
+export const BUILD_COLUMN_PRESETS = [
+  { label: 'Standard', keys: BUILD_DEFAULT_COLUMNS },
+  ...COLUMN_GROUPS.map(g => ({ label: g, keys: BUILD_COLUMNS.filter(c => c.group === g).map(c => c.key) })),
+  { label: 'Everything', keys: BUILD_COLUMNS.map(c => c.key) },
+];
+const extraColumn = key => (BUILD_SORTS.includes(key) ? null : BUILD_COLUMNS.find(c => c.key === key && c.get) || null);
+/** A build's figure for a sort key: its own field, or a Columns menu figure from its row. */
+export const buildValue = (b, key) => {
+  const col = extraColumn(key);
+  if (!col) return b[key] ?? null;
+  const v = col.get(b.row || {});
+  return v === null || v === undefined || Number.isNaN(v) ? null : v;
+};
+
 const list = (params, key) => [...new Set((params.get(key) || '').split(',').map(s => s.trim()).filter(Boolean))];
 
 /** `defaultFloor` is 1 in the Sandbox, where a handful of uploads rarely reuse a build five times. */
 export function readBuildFilters(params, defaultFloor = DEFAULT_FLOOR) {
   const n = parseInt(params.get('uses'), 10);
-  const sort = BUILD_SORTS.includes(params.get('sort')) ? params.get('sort') : 'score';
+  const sort = BUILD_SORTS.includes(params.get('sort')) || extraColumn(params.get('sort')) ? params.get('sort') : 'score';
   return {
     floor: FLOORS.includes(n) ? n : defaultFloor,
     chars: list(params, 'char'),
@@ -106,7 +131,12 @@ export function filterBuilds(builds, f) {
   }
   const sign = f.dir === 'asc' ? 1 : -1;
   const k = f.sort;
-  return rows.sort((a, b) => sign * ((a[k] ?? -1) - (b[k] ?? -1)) || b.uses - a.uses || (b.score ?? 0) - (a.score ?? 0));
+  return rows.sort((a, b) => {
+    const x = buildValue(a, k), y = buildValue(b, k);
+    // A build without the figure sorts last either way.
+    if (x === null || y === null) return (x === null) - (y === null) || b.uses - a.uses;
+    return sign * (x - y) || b.uses - a.uses || (b.score ?? 0) - (a.score ?? 0);
+  });
 }
 
 /**

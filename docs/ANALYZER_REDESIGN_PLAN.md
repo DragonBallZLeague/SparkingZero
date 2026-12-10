@@ -778,6 +778,27 @@ The analyzer's team tags and `BR_Data/Tests/` folders say "Master and Student" a
 
 ---
 
+## Filtering and columns: more options (started 2026-12-09)
+
+The league wants many more ways to filter and to adjust the table columns on every page. Decided so far (2026-12-09):
+- **The Team chip goes**, replaced by **Played for** (only that team's side of its matches) and **Opponent** (only the side that faced that team) on every page. Both together: one team's characters in its matches against the other.
+- **A Clear all button** whenever any filter is set. **It removes every filter**, the scope included (every match ever played, `scope=all`), not back to the default.
+- **Column choices are in the link**, like every other part of a view, so a shared link shows the same columns.
+- **Meta's AI strategies and Capsules get a view switch like the Characters page**: **Styles** (today's columns: the style shifts, the build type shares) and **Stats** (the Characters page's Stats columns).
+- Proposed, not yet settled: Position, Result, AI strategy, Build type and Map available on every page; per page Tier, fighting style, Can transform and a match floor (Characters), Map, Has an Elite and Character in either lineup (Matches), Elite and Transformed (Performances), Build type, Cost and Position (Builds), Position (Capsules, AI strategies); a Columns control with groups on every table on a desktop too.
+- **Concept demo** (2026-12-09, `apps/analyzer/design/filter-demo/`, throwaway): the Characters page over every match in the corpus, with three layouts for the bar: A one line with "+ Filter", B a grouped filter panel with only the set filters in the bar, C two lines (which matches, whose performances). `node design/filter-demo/build-data.mjs` writes its data. **The league picked B** (2026-12-09), and for wide tables: a scrollbar at the bottom of the table, and dragging the column headers to scroll sideways.
+- **Built (2026-12-09, local branch `analyzer-filters`, not yet reviewed or merged):**
+  - **The bar is concept B** (`shell/ScopeBar.jsx`): "Filters (n)", a pill per set filter (its own menu, and × to remove it), Clear all, the match count and Excel. The Filters button opens a side panel (full width on a phone) in four groups, Matches, Teams, Performances and This page, each row drilling into its option list. A filter the page cannot use shows faded, "Not used on this page".
+  - **Performance filters** (`shell/rowFilters.js`), in the URL: `for`, `vs` (team slugs), `pos`, `res`, `ai`, `btype` (build type), `map`, `trans`, `elite`. They cut each character's match rows and re-run `filterAggregatedData`, as positions already did. The Character page applies `for` and `pos` itself; the Teams table uses only `for` and `vs` (as match filters); the Team page `vs`; the Matches list `for`, `vs` and `map`; the Match page none. An old `team=` link is rewritten to `for=`.
+  - **Columns** (`shell/ColumnsMenu.jsx`, the catalogue `CHAR_COLUMNS` in `characters/characterRows.js`, 35 columns in six groups with presets Standard, each group, and Everything), `cols=` in the URL, on the Characters Stats view and Meta's two new Stats views.
+  - **Wide tables** (`shell/StatTable.jsx`): leading columns stay put, a scrollbar sits at the bottom of the screen while the table is in view, the header drags sideways (a short press still sorts), and a fade shows more columns to the right. Headers wrap rather than overlap.
+  - **Meta's AI strategies and Capsules** have **Styles | Stats** and **Build Usage | Stats** (`meta/statsView.jsx`, `view=stats`).
+  - **Matches played** (`min=5`, the league's ask after its first look): only characters with at least that many matches, counted after the other filters, as the Characters table counts them (`readMinMatches`, `atLeastMatches` in `shell/rowFilters.js`). Not on the Character page, the Teams pages or the Matches list. **On Meta's AI strategies and Capsules it counts each row's own uses** ("Uses: 20+", `atLeastUses`): as a character floor it kept a capsule used once by a character with 20+ matches. Meta's Builds tab has its own Uses chip, so it is not used there. The workbook follows the same split (`workbookSheets`' `pooled` and `minUses`).
+  - **Checked every filter against every page for the same kind of mismatch** (2026-12-09): the bar's match count now follows the Map filter once the matches are in (the tag index has no maps). Home's Tests and Events lists stay the newest uploads site-wide, whatever the bar says (the league did not want a note saying so).
+  - **Picked more columns than Standard, the figure columns get a wider minimum** (100px, StatTable's `roomy`; the league found Everything too cramped). Decided by the column count, not by measuring, so a table only just too wide does not jump. The name column's minimum went 230 → 214px so Standard fits from 1080px again.
+  - **Then the rest of the list (2026-12-09):** Characters' page chips Tier, Fighting style (the Overview's label, All-Rounder for none) and Can transform, which hide rows and keep each row's place; on the Matches list, Character (in either lineup) and the site-wide Elite filter as "a match with an Elite"; the Columns menu on Teams (the groups read as the top 5's), Meta's Builds (figures from each build's own row) and Performances (in place of its group switch; old group links still work); Elites tagged on the Match page and in Performances (`components/EliteTag.jsx`, the share cards' tag, now shared); the share cards' "·" separators replaced.
+  - Not done: a Columns menu on the Team page's Roster and Opponents and the Character page's tabs (they keep their fixed figures), and the Sandbox (its filters are hidden).
+
 ## Share-snippet feature
 
 - Reusable `<ShareButton>` used on Character/Team/Match pages and in the Sandbox.
@@ -785,6 +806,11 @@ The analyzer's team tags and `BR_Data/Tests/` folders say "Master and Student" a
 - **In the Sandbox:** image-card export only, no deep link — sandbox data isn't persisted, so a link wouldn't resolve for anyone else.
 - Format priority: **image card first** (this is what gets pasted into Discord); text/markdown fallback deferred.
 - **Prerequisite:** the 404 dispatcher above. A share button that emits broken links is worse than no share button.
+- **The demo** (built 2026-09-30, `apps/analyzer/design/share-demo/`, see its README): the cards are the app's own components, `src/share/ShareCards.jsx` fed by `src/share/cardData.js`, a Character, Team and Match card each in three sizes (wide 640x360, square 540x540, detailed 800x450), with a stress pass over 838 cards that runs clean.
+- **Decided 2026-12-09:**
+  - **The Share button offers Wide and Detailed.** Square is dropped (delete its variant when the cards ship).
+  - **Elites are marked on the cards and in the app**: the Match card's orange Elite tag and key stay, and the Match page and the Performances table mark an Elite too (`utils/elite.js`, 100k+ damage in one match, after the fusion split).
+  - Still to do: the export in the viewer's browser (no image library installed yet), the Share button's menu, and the Sandbox's card-only share. (The cards' "·" separators were replaced on 2026-12-09.)
 
 ---
 

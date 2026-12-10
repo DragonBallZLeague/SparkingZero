@@ -69,10 +69,56 @@ export const TEAM_STATS = [
 ];
 export const teamStatByKey = key => TEAM_STATS.find(s => s.key === key) || null;
 
+/**
+ * Every column the Teams table's Columns menu offers (2026-12-09): today's
+ * (TEAM_STATS, the Standard preset), then the Characters page's groups read as
+ * the TOP 5's, like every team figure: a count a match is the five's summed
+ * (as Avg damage is), a hit rate their hits over their throws. `group` heads
+ * the menu. Keys are in shared links: do not rename.
+ */
+const top5Of = r => (r.top5 || []).map(n => (r.source && r.source.characterAverages && r.source.characterAverages[n])).filter(Boolean);
+const sumOf = key => r => top5Of(r).reduce((s, a) => s + (a[key] || 0), 0);
+const rateOf = (hit, thrown) => r => { const t = sumOf(thrown)(r); return t > 0 ? (100 * sumOf(hit)(r)) / t : null; };
+const fmt1 = v => (v || 0).toFixed(1);
+const fmtRate = v => (v === null || v === undefined ? '–' : `${Math.round(v)}%`);
+const count = (key, label, short, group, field, dir = 0, title = '') =>
+  ({ key, label, short, group, get: sumOf(field), fmt: fmt1, dir, title: title || `${label} a match, the top 5's together` });
+export const TEAM_COLUMNS = [
+  ...TEAM_STATS.map(s => ({ ...s, group: 'Combat' })),
+  count('kos', 'KOs', 'KOs', 'Combat', 'avgKills', 1),
+  { key: 'combo', label: 'Best combo', short: 'Combo', group: 'Combat', get: r => { const t = top5Of(r); return t.length ? t.reduce((s, a) => s + (a.avgMaxComboDamage || 0), 0) / t.length : 0; }, fmt: fmtInt, dir: 1, title: "Its top 5's biggest combo a match, in damage, on average" },
+  count('supers', 'Supers', 'Sup', 'Moves', 'avgSpecialMoves'),
+  { key: 'suphit', label: 'Super hit %', short: 'Sup %', group: 'Moves', get: r => { const t = sumOf('avgS1Blast')(r) + sumOf('avgS2Blast')(r); return t > 0 ? (100 * (sumOf('avgS1Hit')(r) + sumOf('avgS2Hit')(r))) / t : null; }, fmt: fmtRate, dir: 1, title: "Super 1 and 2 hits over throws, the top 5's together" },
+  count('ults', 'Ultimates', 'Ults', 'Moves', 'avgUltimates'),
+  { key: 'ulthit', label: 'Ultimate hit %', short: 'Ult %', group: 'Moves', get: rateOf('avgUltHit', 'avgUltBlast'), fmt: fmtRate, dir: 1, title: "Ultimate hits over throws, the top 5's together" },
+  count('kib', 'Ki blasts', 'Ki', 'Moves', 'avgEnergyBlasts'),
+  // From the two skills' own averages: avgSkills is stored to one decimal, so five characters' 0.04s summed read 0.0.
+  { key: 'skills', label: 'Skills', short: 'Skills', group: 'Moves', get: r => sumOf('avgEXA1')(r) + sumOf('avgEXA2')(r), fmt: v => (v || 0).toFixed(2), dir: 0, title: "Skills used a match, the top 5's together" },
+  count('throws', 'Throws', 'Throws', 'Attack', 'avgThrows'),
+  count('spark', 'Sparkings', 'Spark', 'Attack', 'avgSparking'),
+  count('vanish', 'Vanishing attacks', 'Vanish', 'Attack', 'avgVanishingAttacks'),
+  count('homing', 'Dragon homing', 'Homing', 'Attack', 'avgDragonHoming'),
+  count('guards', 'Guards', 'Guards', 'Defense', 'avgGuards'),
+  count('zc', 'Z-counters', 'Z-C', 'Defense', 'avgZCounters'),
+  count('sc', 'Super counters', 'S-C', 'Defense', 'avgSuperCounters'),
+  count('rc', 'Revenge counters', 'R-C', 'Defense', 'avgRevengeCounters'),
+  count('charges', 'Ki charges', 'Charge', 'Mechanics', 'avgCharges'),
+  count('speed', 'Speed impacts', 'Impact', 'Mechanics', 'avgSpeedImpacts'),
+  { key: 'speedwin', label: 'Speed impact win %', short: 'Imp %', group: 'Mechanics', get: rateOf('avgSpeedImpactWins', 'avgSpeedImpacts'), fmt: fmtRate, dir: 1, title: "Speed impacts won over fought, the top 5's together" },
+];
+export const teamColumnByKey = key => TEAM_COLUMNS.find(s => s.key === key) || null;
+export const TEAM_DEFAULT_COLUMNS = TEAM_STATS.map(s => s.key);
+export const TEAM_COLUMN_GROUPS = ['Combat', 'Moves', 'Attack', 'Defense', 'Mechanics'];
+export const TEAM_COLUMN_PRESETS = [
+  { label: 'Standard', keys: TEAM_DEFAULT_COLUMNS },
+  ...TEAM_COLUMN_GROUPS.map(g => ({ label: g, keys: TEAM_COLUMNS.filter(c => c.group === g).map(c => c.key) })),
+  { label: 'Everything', keys: TEAM_COLUMNS.map(c => c.key) },
+];
+
 /** sort=<stat key | name>, dir=asc | (desc). Win % high first by default. */
 export function readTeamSort(params) {
   const key = params.get('sort');
-  const sort = key === 'name' || teamStatByKey(key) ? key : 'win';
+  const sort = key === 'name' || teamColumnByKey(key) ? key : 'win';
   const dir = params.get('dir') === 'asc' ? 'asc' : params.get('dir') === 'desc' ? 'desc' : (sort === 'name' ? 'asc' : 'desc');
   return { sort, dir };
 }
@@ -80,10 +126,14 @@ export function readTeamSort(params) {
 /** Ties go to the top 5's average damage: the league's own tie-breaker. */
 export function sortTeams(rows, { sort, dir }) {
   const sign = dir === 'asc' ? 1 : -1;
-  const stat = teamStatByKey(sort);
+  const stat = teamColumnByKey(sort);
+  // A figure a team does not have (no throws to rate) sorts last either way.
+  const val = r => { const v = stat.get(r); return v === null || v === undefined || Number.isNaN(v) ? null : v; };
   return [...rows].sort((a, b) => {
     if (sort === 'name') return sign * a.name.localeCompare(b.name);
-    return sign * (stat.get(a) - stat.get(b)) || b.win - a.win || b.dmg - a.dmg;
+    const x = val(a), y = val(b);
+    if (x === null || y === null) return (x === null) - (y === null) || b.win - a.win;
+    return sign * (x - y) || b.win - a.win || b.dmg - a.dmg;
   });
 }
 

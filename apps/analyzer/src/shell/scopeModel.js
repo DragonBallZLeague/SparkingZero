@@ -14,7 +14,7 @@
  * Pure, so build scripts and verifiers can import it (with
  * scripts/json-import-hook.mjs, for the team list).
  */
-import { teamName } from '../utils/teams.js';
+import { teamByTag } from '../utils/teams.js';
 
 const TYPE_LABELS = { Season: 'Season matches', Test: 'Tests', Event: 'Events' };
 
@@ -26,9 +26,9 @@ export const SCOPE_DIMS = [
   { key: 'seasonNumber', name: 'Season', all: 'All seasons', primary: true, format: v => `Season ${v}` },
   { key: 'matchType', name: 'Match type', all: 'All match types', primary: true, format: v => TYPE_LABELS[v] || v, order: ['Season', 'Test', 'Event'] },
   { key: 'difficulty', name: 'Difficulty', all: 'Any difficulty', primary: true },
-  // The URL keeps the team's tag ("Master and Student"); the chip shows its
-  // name ("Master & Student"), from referencedata/teams.json.
-  { key: 'team', name: 'Team', all: 'All teams', primary: true, format: teamName },
+  // The Team dimension went on 2026-12-09: Played for and Opponent
+  // (shell/rowFilters.js) replaced it. An old `team=` link is rewritten to
+  // `for=` by useScope (legacyTeamParam below).
   { key: 'seasonPhase', name: 'Season phase', all: 'All phases', primary: false },
   { key: 'matchSize', name: 'Match size', all: 'All sizes', primary: false },
 ];
@@ -153,4 +153,26 @@ export function describeScope(scope) {
     if (vals && vals.length) parts.push(vals.map(v => formatValue(d.key, v)).join(' or '));
   }
   return parts.length ? parts.join(', ') : 'All match data';
+}
+
+/**
+ * An old link's `team=<tags>` (every match the team was in) as the Played for
+ * filter's value (`for=<slugs>`, that team's side), or null when there is none.
+ */
+export function legacyTeamParam(params) {
+  const raw = params.get('team');
+  if (!raw) return null;
+  return raw.split(',').map(t => t.trim()).filter(Boolean).map(t => teamByTag(t).slug).join(',');
+}
+
+/**
+ * The match paths that involve any of these teams (by tag), for the pages that
+ * list matches or teams rather than performances.
+ */
+export function pathsWithTeams(tagsIndex, paths, tags) {
+  if (!tags.length) return paths;
+  return paths.filter(p => {
+    const t = tagsIndex[p] && tagsIndex[p].team;
+    return (Array.isArray(t) ? t : [t]).some(x => tags.includes(x));
+  });
 }

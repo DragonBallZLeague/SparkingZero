@@ -112,7 +112,7 @@ export function labelMatches(label, query) {
   return want.split(' ').every(w => text.includes(w));
 }
 
-function OptionList({ chip, big = false, autoFocusSearch = false }) {
+export function OptionList({ chip, big = false, autoFocusSearch = false }) {
   const [q, setQ] = useState('');
   const searchRef = useRef(null);
   useEffect(() => { if (autoFocusSearch && searchRef.current) searchRef.current.focus(); }, [autoFocusSearch]);

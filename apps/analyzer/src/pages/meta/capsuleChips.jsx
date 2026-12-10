@@ -58,7 +58,7 @@ export function capsuleChips({ aggregated, filters, update, idFor }) {
       multi: true,
       selected: filters.costs,
       set: filters.costs.length > 0,
-      label: multiLabel('Cost', filters.costs, v => v, vs => `Cost ${[...vs].sort((a, b) => a - b).join(', ')}`),
+      label: multiLabel('Cost', filters.costs, v => v, vs => [...vs].sort((a, b) => a - b).join(', ')),
       allLabel: 'Any cost',
       options: costs.map(c => ({ v: c, l: `${c} cost`, cnt: capsules(byCost.get(c).size) })),
       onChange: setList('cost', costs.length),

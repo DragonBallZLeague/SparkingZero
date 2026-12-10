@@ -1,3 +1,5 @@
+import EliteTag from '../../components/EliteTag.jsx';
+import { isElite } from '../../utils/elite.js';
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown } from 'lucide-react';
@@ -97,8 +99,11 @@ export default function MatchTeamTable({ side, isPhone, characterLinkFor, teamLi
                 <span className="flex min-w-0 items-center gap-2.5">
                   <Portrait id={c.id} name={c.name} size={isPhone ? 32 : 34} />
                   <span className="min-w-0">
-                    <Name to={to || undefined} onClick={e => e.stopPropagation()}
-                      className={`block text-[13.5px] font-semibold leading-[1.3] text-slate-100 no-underline hover:underline ${isPhone ? 'line-clamp-2' : 'truncate'}`}>{c.name}</Name>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <Name to={to || undefined} onClick={e => e.stopPropagation()}
+                        className={`block min-w-0 text-[13.5px] font-semibold leading-[1.3] text-slate-100 no-underline hover:underline ${isPhone ? 'line-clamp-2' : 'truncate'}`}>{c.name}</Name>
+                      {isElite(s.damageDone) && <EliteTag />}
+                    </span>
                     <span className="block truncate text-[11px] leading-[1.4] text-slate-400">
                       {/* A partner fused in from the bench never fought as itself; its figures are its half of the fusion. */}
                       {c.absorbed ? 'Fused in' : isPhone ? pos : (c.played ? `${fmtInt(s.kills)} KO${s.kills === 1 ? '' : 's'}` : 'Did not fight')}

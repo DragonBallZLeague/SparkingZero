@@ -61,6 +61,7 @@ export function aiStrategyRows(aggregated, f = { chars: [], types: [] }, charMap
       const name = m.aiStrategy || UNKNOWN_AI;
       if (name === UNKNOWN_AI) continue;
       if (f.types.length && !f.types.includes(aiType(name))) continue;
+      if (f.ais && f.ais.length && !f.ais.includes(slug(name))) continue;
       if (!pools.has(name)) pools.set(name, { matches: [], by: new Map() });
       const p = pools.get(name);
       p.matches.push(m);
@@ -237,7 +238,9 @@ export function readAiActions(params) {
 
 export function readAiFilters(params) {
   const types = list(params, 'type').filter(t => AI_TYPES.includes(t));
-  return { chars: list(params, 'char'), types: types.length === AI_TYPES.length ? [] : types };
+  // `ai` is the site-wide AI strategy filter (shell/rowFilters.js): here it picks rows, since a
+  // strategy is read against the same characters on the others, which a cut would remove.
+  return { chars: list(params, 'char'), types: types.length === AI_TYPES.length ? [] : types, ais: list(params, 'ai') };
 }
 
 export function readAiSort(params, statFor = statByKey, { score = true } = {}) {

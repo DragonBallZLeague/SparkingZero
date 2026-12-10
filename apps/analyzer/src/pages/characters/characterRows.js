@@ -35,6 +35,73 @@ export const CHAR_STATS = [
 ];
 export const statByKey = key => CHAR_STATS.find(s => s.key === key) || null;
 
+const fmt1 = v => (Math.round((v || 0) * 10) / 10).toFixed(1);
+const fmt2 = v => (Math.round((v || 0) * 100) / 100).toFixed(2);
+const hitPct = v => (v === null || v === undefined ? null : v);
+const share = (r, test) => { const ms = r.matches || []; return ms.length ? 100 * ms.filter(test).length / ms.length : 0; };
+
+/**
+ * Every column the Stats view can show (2026-12-09, the plan's "Filtering and
+ * columns"), in groups for the Columns menu: CHAR_STATS (the default set,
+ * "Standard") and the averages each row already carries. Keys are in shared
+ * links (`cols`, `sort`): do not rename them. Win % stays last.
+ */
+export const COLUMN_GROUPS = ['Combat', 'Moves', 'Attack', 'Defense', 'Mechanics', 'Build'];
+export const CHAR_COLUMNS = [
+  ...CHAR_STATS.filter(s => s.key !== 'win').map(s => ({ ...s, group: 'Combat' })),
+  { key: 'kos', label: 'KOs', short: 'KOs', group: 'Combat', get: r => r.avgKills || 0, fmt: fmt2, dir: 1, title: 'Opponents knocked out a match' },
+  { key: 'hp', label: 'HP kept', short: 'HP', group: 'Combat', get: r => (r.avgHPGaugeValueMax ? 100 * (r.avgHealth || 0) / r.avgHPGaugeValueMax : 0), fmt: fmtPct, dir: 1, title: 'HP left at the end of a match, of its maximum' },
+  { key: 'combo', label: 'Best combo', short: 'Combo', group: 'Combat', get: r => r.avgMaxComboDamage || 0, fmt: fmtInt, dir: 1, title: 'Its biggest combo a match, in damage' },
+  { key: 'supers', label: 'Supers', short: 'Sup', group: 'Moves', get: r => r.avgSpecial || 0, fmt: fmt1, dir: 0, title: 'Super 1 and 2 thrown a match' },
+  { key: 's1hit', label: 'Super 1 hit %', short: 'S1 %', group: 'Moves', get: r => hitPct(r.s1HitRateOverall), fmt: fmtPct, dir: 1 },
+  { key: 's2hit', label: 'Super 2 hit %', short: 'S2 %', group: 'Moves', get: r => hitPct(r.s2HitRateOverall), fmt: fmtPct, dir: 1 },
+  { key: 'ults', label: 'Ultimates', short: 'Ults', group: 'Moves', get: r => r.avgUltimates || 0, fmt: fmt2, dir: 0, title: 'Ultimates thrown a match' },
+  { key: 'ulthit', label: 'Ultimate hit %', short: 'Ult %', group: 'Moves', get: r => hitPct(r.ultHitRateOverall), fmt: fmtPct, dir: 1 },
+  { key: 'kib', label: 'Ki blasts', short: 'Ki bl', group: 'Moves', get: r => r.avgEnergyBlasts || 0, fmt: fmt1, dir: 0, title: 'Ki blasts fired a match' },
+  { key: 'skills', label: 'Skills', short: 'Skills', group: 'Moves', get: r => r.avgSkills || 0, fmt: fmt2, dir: 0, title: 'Skills used a match' },
+  { key: 'throws', label: 'Throws', short: 'Throws', group: 'Attack', get: r => r.avgThrows || 0, fmt: fmt2, dir: 0 },
+  { key: 'spark', label: 'Sparking', short: 'Spark', group: 'Attack', get: r => r.avgSparking || 0, fmt: fmt2, dir: 0, title: 'Times it went into Sparking a match' },
+  { key: 'light', label: 'Lightning attacks', short: 'Light', group: 'Attack', get: r => r.avgLightningAttacks || 0, fmt: fmt2, dir: 0 },
+  { key: 'vanish', label: 'Vanishing attacks', short: 'Vanish', group: 'Attack', get: r => r.avgVanishingAttacks || 0, fmt: fmt2, dir: 0 },
+  { key: 'homing', label: 'Dragon homing', short: 'Homing', group: 'Attack', get: r => r.avgDragonHoming || 0, fmt: fmt2, dir: 0 },
+  { key: 'guards', label: 'Guards', short: 'Guards', group: 'Defense', get: r => r.avgGuards || 0, fmt: fmt1, dir: 0 },
+  { key: 'zc', label: 'Z-counters', short: 'Z-c', group: 'Defense', get: r => r.avgZCounters || 0, fmt: fmt2, dir: 0 },
+  { key: 'sc', label: 'Super counters', short: 'S-c', group: 'Defense', get: r => r.avgSuperCounters || 0, fmt: fmt2, dir: 0 },
+  { key: 'rc', label: 'Revenge counters', short: 'Rev', group: 'Defense', get: r => r.avgRevengeCounters || 0, fmt: fmt2, dir: 0 },
+  { key: 'tags', label: 'Tags', short: 'Tags', group: 'Defense', get: r => r.avgTags || 0, fmt: fmt2, dir: 0, title: 'Times tagged out a match' },
+  { key: 'charges', label: 'Ki charges', short: 'Charge', group: 'Mechanics', get: r => r.avgCharges || 0, fmt: fmt1, dir: 0 },
+  { key: 'speed', label: 'Speed impacts', short: 'Speed', group: 'Mechanics', get: r => r.avgSpeedImpacts || 0, fmt: fmt2, dir: 0 },
+  { key: 'speedwin', label: 'Speed impact win %', short: 'Spd W%', group: 'Mechanics', get: r => (r.totalSpeedImpacts ? r.speedImpactWinRate : null), fmt: fmtPct, dir: 1 },
+  { key: 'dash', label: 'Dragon dash', short: 'Dash', group: 'Mechanics', get: r => r.avgDragonDashMileage || 0, fmt: fmtInt, dir: 0, title: 'Dragon dash distance a match' },
+  { key: 'cost', label: 'Capsule cost', short: 'Cost', group: 'Build', get: r => r.avgCapsuleCost || 0, fmt: fmt1, dir: 0, title: 'Its builds\' capsule cost, on average' },
+  { key: 'trans', label: 'Transformed', short: 'Trans', group: 'Build', get: r => share(r, m => (m.formChangeCount || 0) > 0), fmt: fmtPct, dir: 0, title: 'Share of its matches it changed form in' },
+  { key: 'elites', label: 'Elites', short: 'Elites', group: 'Build', get: r => (r.matches || []).filter(m => (m.damageDone || 0) >= 100000).length, fmt: v => v, dir: 1, title: 'Matches with 100,000 damage or more' },
+  { ...CHAR_STATS.find(s => s.key === 'win'), group: 'Build' },
+];
+export const columnByKey = key => CHAR_COLUMNS.find(s => s.key === key) || null;
+export const DEFAULT_COLUMNS = CHAR_STATS.map(s => s.key);
+/** The Columns menu's presets: the default set, each group alone, everything. */
+export const COLUMN_PRESETS = [
+  { label: 'Standard', keys: DEFAULT_COLUMNS },
+  ...COLUMN_GROUPS.map(g => ({ label: g, keys: CHAR_COLUMNS.filter(c => c.group === g).map(c => c.key) })),
+  { label: 'Everything', keys: CHAR_COLUMNS.map(c => c.key) },
+];
+
+/**
+ * The picked columns from `cols` (in the link, so a shared link shows the same
+ * columns), in the catalogue's order; the defaults when none are valid.
+ */
+export function readColumns(params, catalogue = CHAR_COLUMNS, defaults = DEFAULT_COLUMNS) {
+  const want = new Set((params.get('cols') || '').split(',').map(s => s.trim()).filter(Boolean));
+  const keys = catalogue.filter(c => want.has(c.key)).map(c => c.key);
+  return keys.length ? keys : defaults;
+}
+/** Writes the picked columns, dropping `cols` when they are the defaults. */
+export function writeColumns(params, keys, catalogue = CHAR_COLUMNS, defaults = DEFAULT_COLUMNS) {
+  const ordered = catalogue.filter(c => keys.includes(c.key)).map(c => c.key);
+  if (!ordered.length || ordered.join(',') === defaults.join(',')) params.delete('cols'); else params.set('cols', ordered.join(','));
+}
+
 /** The stats a compact table shows before anyone picks (a phone the first two, a tablet all four): never win %. */
 export const DEFAULT_PHONE_STATS = ['dmg', 'eff', 'dps', 'surv'];
 
@@ -109,7 +176,10 @@ export function sortRows(rows, { sort, dir }, stats = CHAR_STATS) {
   const val = sort === 'score' ? r => r.combatPerformanceScore || 0 : stat ? stat.get : null;
   return [...rows].sort((a, b) => {
     if (sort === 'name') return sign * a.name.localeCompare(b.name);
-    return sign * (val(a) - val(b)) || (b.combatPerformanceScore || 0) - (a.combatPerformanceScore || 0);
+    const va = val(a), vb = val(b);
+    // A figure a row does not have (a hit rate with nothing thrown) goes last either way.
+    if ((va === null || va === undefined) !== (vb === null || vb === undefined)) return va === null || va === undefined ? 1 : -1;
+    return sign * ((va || 0) - (vb || 0)) || (b.combatPerformanceScore || 0) - (a.combatPerformanceScore || 0);
   });
 }
 

@@ -5,7 +5,7 @@ import TierScorePill from '../../components/TierScorePill.jsx';
 import { isProvisionalTier, fadesThinSamples } from '../../utils/performanceTier.js';
 import StatTable from '../../shell/StatTable.jsx';
 import { pickedWidth } from '../../shell/useMediaQuery.js';
-import { CHAR_STATS, statByKey } from './characterRows.js';
+import { CHAR_COLUMNS, columnByKey, DEFAULT_COLUMNS } from './characterRows.js';
 import { STYLE_STATS } from './styleRows.js';
 import StyleValue from './StyleValue.jsx';
 
@@ -36,12 +36,13 @@ const styleColumnByKey = key => STYLE_COLUMNS.find(s => s.key === key) || null;
  * the model for.
  */
 export default function CharacterTable({
-  rows, pool, sort, dir, onSort, size = 'full', phoneStats, idFor, linkFor, styles = false,
+  rows, pool, sort, dir, onSort, size = 'full', phoneStats, idFor, linkFor, styles = false, columnKeys = DEFAULT_COLUMNS,
   // A searched table keeps each character's place in the whole sorted list.
   rankOf = null, empty = 'No characters.',
 }) {
   const isPhone = size !== 'full'; // the phone layout, on a tablet too
-  const [all, byKey] = styles ? [STYLE_COLUMNS, styleColumnByKey] : [CHAR_STATS, statByKey];
+  // The Stats view shows the columns picked in the Columns menu (`cols`).
+  const [all, byKey] = styles ? [STYLE_COLUMNS, styleColumnByKey] : [columnKeys.map(columnByKey).filter(Boolean), columnByKey];
   const stats = isPhone ? phoneStats.map(byKey).filter(Boolean) : all;
   const fade = useMemo(() => fadesThinSamples(pool), [pool]);
   const prov = r => fade && isProvisionalTier(r);
@@ -54,7 +55,7 @@ export default function CharacterTable({
     {
       // A phone's header carries the count, in place of the control row's.
       key: 'name', label: 'Character', short: `${rows.length} characters`, align: 'left', sort: true,
-      width: isPhone ? 'minmax(0,1fr)' : 'minmax(230px,2.2fr)',
+      width: isPhone ? 'minmax(0,1fr)' : 'minmax(214px,2.2fr)',
       cell: r => (
         <div className="flex min-w-0 items-center gap-2.5">
           <Portrait id={idFor(r.name)} name={r.name} size={34} />
@@ -75,6 +76,7 @@ export default function CharacterTable({
 
   return (
     <StatTable columns={columns} rows={rows} pool={pool} rowKey={r => r.name} sort={sort} dir={dir} onSort={onSort}
-      linkFor={r => linkFor(r.name)} faded={prov} isPhone={isPhone} empty={empty} />
+      linkFor={r => linkFor(r.name)} faded={prov} isPhone={isPhone} empty={empty}
+      roomy={!styles && columnKeys.length > DEFAULT_COLUMNS.length} />
   );
 }

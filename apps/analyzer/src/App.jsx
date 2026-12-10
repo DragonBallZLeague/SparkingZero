@@ -1,16 +1,18 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import TabRow from './shell/TabRow.jsx';
-import ScopeBar from './shell/ScopeBar.jsx';
+import ScopeBar, { scopeChips } from './shell/ScopeBar.jsx';
 import { multiLabel } from './shell/ChipMenu.jsx';
 import { useScope } from './shell/useScope.js';
 import { useScopedMatches } from './shell/useScopedMatches.js';
-import { SCOPE_KEYS, ALL_MARKER, describeScope } from './shell/scopeModel.js';
+import { SCOPE_KEYS, ALL_MARKER, describeScope, valueCounts } from './shell/scopeModel.js';
+import { ROW_DIMS, ROW_KEYS, MIN_KEY, MIN_STEPS, parseRowFilters, cutAggregated, rowOptions, describeRowFilters, readMinMatches, atLeastMatches } from './shell/rowFilters.js';
+import { tierMatchCount } from './utils/performanceTier.js';
+import { CHAR_FILTER_KEYS, characterChips, readCharFilters } from './pages/characters/characterFilters.js';
 import { useQueryUpdate, prettySearch } from './shell/useQueryUpdate.js';
 import { useCameFrom } from './shell/useCameFrom.js';
 import TeamLogo from './components/TeamLogo.jsx';
 import CharactersPage from './pages/CharactersPage.jsx';
 import HomePage from './pages/HomePage.jsx';
-import { readPositions, positionCounts } from './pages/characters/characterRows.js';
 import MetaPage from './pages/MetaPage.jsx';
 import TeamsPage from './pages/TeamsPage.jsx';
 import TeamPage from './pages/TeamPage.jsx';
@@ -20,7 +22,8 @@ import { matchRows, matchName, readMatchesView } from './pages/matches/matchRows
 import { performanceRows, openParams, readPerfFilters } from './pages/matches/performanceRows.js';
 import { performanceChips } from './pages/matches/performanceChips.jsx';
 import { buildMatchSlugIndex, matchUrlKey, resolveMatchParam, matchSlug } from './utils/matchSlug.js';
-import { readMatch } from './utils/matchRecord.js';
+import { readMatch, battleDataOf } from './utils/matchRecord.js';
+import { isElite } from './utils/elite.js';
 import { lineupIndex } from './utils/transformation.js';
 import { teamRows, readVs } from './pages/teams/teamRows.js';
 import { teamByTag, teamBySlug } from './utils/teams.js';
@@ -44,7 +47,6 @@ import { NavBar } from '@szl/ui';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import CharacterPage from './pages/CharacterPage.jsx';
 import { ROUTES, pathForView, viewForPath, isSandboxPath } from './routes.js';
-import { POSITION_NAMES } from './utils/positions.js';
 import {
   buildCharacterSlugIndex,
   resolveCharacterParam,
@@ -55,6 +57,22 @@ import { Shield } from 'lucide-react';
 import SandboxPanel from './pages/sandbox/SandboxPanel.jsx';
 // Reference data CSVs (raw imports) - now using shared referencedata folder
 import charactersCSV from '../../../referencedata/characters.csv?raw';
+
+// The page filters' URL params, which Clear all removes with the site-wide ones.
+// Whether a match has an Elite (utils/elite.js), from the Match page's own
+// reading, so a fusion's split counts. Cached per loaded file: the Matches
+// list asks only while its Elite filter is set.
+const eliteCache = new WeakMap();
+function hasElite(content, lookups) {
+  if (!content || typeof content !== 'object') return false;
+  if (eliteCache.has(content)) return eliteCache.get(content);
+  const m = readMatch(content, lookups);
+  const yes = !!m && m.sides.some(s => s.characters.some(c => isElite(c.stats.damageDone)));
+  eliteCache.set(content, yes);
+  return yes;
+}
+
+const PAGE_FILTER_KEYS = ['char', 'cap', 'type', 'ctype', 'cost', 'uses', ...CHAR_FILTER_KEYS];
 import capsulesCSV from '../../../referencedata/capsules.csv?raw';
 import mapsCSV from '../../../referencedata/maps.csv?raw';
 // Utility to extract tags from a match file object (returns null if not present)
@@ -104,10 +122,7 @@ export default function App() {
     const params = new URLSearchParams(location.search);
     params.delete('tab');
     params.delete('build');
-    params.delete('for');
-    params.delete('vs');
     params.delete('form');
-    if (/\/characters\/[^/]+/.test(location.pathname)) params.delete('pos');
     return prettySearch(params);
   }, [location.search, location.pathname]);
   // Only the scope params: what the section tabs and character links carry, so
@@ -115,7 +130,7 @@ export default function App() {
   const scopeOnlySearch = useMemo(() => {
     const params = new URLSearchParams(location.search);
     const kept = new URLSearchParams();
-    for (const k of [...SCOPE_KEYS, ALL_MARKER]) if (params.has(k)) kept.set(k, params.get(k));
+    for (const k of [...SCOPE_KEYS, ...ROW_KEYS, ALL_MARKER]) if (params.has(k)) kept.set(k, params.get(k));
     return prettySearch(kept);
   }, [location.search]);
   const setViewType = useCallback(
@@ -256,7 +271,7 @@ export default function App() {
   // Aggregated data for reference mode (single file only)
   // The Matches page's Performances table is one row per character per match.
   const performancesView = viewType === 'matches' && readMatchesView(searchParams) === 'performances';
-  const aggregatedData = useMemo(() => {
+  const rawAggregated = useMemo(() => {
     if (mode === 'reference' && (viewType === 'aggregated' || viewType === 'home' || viewType === 'meta' || (viewType === 'teams' && teamParam) || performancesView) && fileContent) {
       // If fileContent is an array, use as is; if single file, wrap in array
       const filesArr = Array.isArray(fileContent)
@@ -268,6 +283,42 @@ export default function App() {
     }
     return [];
   }, [mode, viewType, teamParam, performancesView, charMap, capsuleMap, aiStrategies, manualFiles, fileContent, selectedFilePath]);
+
+  // ---- the performance filters (shell/rowFilters.js) --------------------------
+  // Played for, Opponent, Position, Result, AI strategy, Build type, Map,
+  // Transformed and Elite keep or drop single performances, so every figure
+  // built from the character rows follows them. Pages that apply one
+  // themselves skip it here: the Character page its Played for and Position
+  // cuts (its lists keep every option), Meta's AI strategies its AI filter
+  // (a strategy is compared with the same characters on the others), the Team
+  // pages all of them (their figures come from whole matches).
+  const rowKey = ROW_KEYS.map(k => searchParams.get(k) || '').join('|');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const rowFilters = useMemo(() => parseRowFilters(searchParams), [rowKey]);
+  const metaTabNow = viewType === 'meta' ? readMetaTab(searchParams) : null;
+  const matchFloor = readMinMatches(searchParams);
+  const rowSkip = useMemo(() => (charParam ? ['for', 'pos', MIN_KEY]
+    : viewType === 'teams' ? ROW_KEYS
+      // Meta counts the Matches played floor on its own rows' uses (AI
+      // strategies, Capsules) or has its own Uses chip (Builds).
+      : metaTabNow === 'ai' ? ['ai', MIN_KEY] : metaTabNow ? [MIN_KEY] : []), [charParam, viewType, metaTabNow]);
+  const cutRows = useMemo(
+    () => (sandbox ? rawAggregated : cutAggregated(rawAggregated, rowFilters, { skip: rowSkip, charMap, mapsMap })),
+    [sandbox, rawAggregated, rowFilters, rowSkip, charMap, mapsMap]);
+  // Then Matches played, the floor on characters (not on the Character page, whose one character it would hide).
+  const aggregatedData = useMemo(
+    () => (sandbox || rowSkip.includes(MIN_KEY) ? cutRows : atLeastMatches(cutRows, matchFloor)),
+    [sandbox, cutRows, rowSkip, matchFloor]);
+  // Played for and Opponent on the pages that list whole matches or teams:
+  // the matches with one of those teams in them (both, when both are set).
+  const forTags = useMemo(() => (rowFilters.for || []).map(v => teamBySlug(v, [])?.tag).filter(Boolean), [rowFilters]);
+  const vsTags = useMemo(() => (rowFilters.vs || []).map(v => teamBySlug(v, [])?.tag).filter(Boolean), [rowFilters]);
+  const inTeams = useCallback(f => {
+    if (!forTags.length && !vsTags.length) return true;
+    const t = (f.tags && f.tags.team) || (scopeState.tagsIndex && scopeState.tagsIndex[f.name] && scopeState.tagsIndex[f.name].team) || [];
+    const ts = Array.isArray(t) ? t : [t];
+    return (!forTags.length || ts.some(x => forTags.includes(x))) && (!vsTags.length || ts.some(x => vsTags.includes(x)));
+  }, [forTags, vsTags, scopeState.tagsIndex]);
 
   // Position-based data for advanced analysis (single file only)
   const positionData = useMemo(() => {
@@ -288,12 +339,12 @@ export default function App() {
       const filesArr = Array.isArray(fileContent)
         ? fileContent
         : fileContent.error ? [] : [{ name: selectedFilePath ? selectedFilePath.join(' / ') : 'Selected File', content: fileContent }];
-      return getTeamAggregatedData(filesArr, charMap, capsuleMap, aiStrategies);
+      return getTeamAggregatedData(viewType === 'teams' && !teamParam ? filesArr.filter(inTeams) : filesArr, charMap, capsuleMap, aiStrategies);
     } else if (mode === 'manual' && (viewType === 'aggregated' || viewType === 'meta' || viewType === 'teams') && manualFiles.length > 0) {
       return getTeamAggregatedData(manualFiles, charMap, capsuleMap, aiStrategies);
     }
     return [];
-  }, [mode, viewType, charMap, capsuleMap, aiStrategies, manualFiles, fileContent, selectedFilePath]);
+  }, [mode, viewType, teamParam, inTeams, charMap, capsuleMap, aiStrategies, manualFiles, fileContent, selectedFilePath]);
 
   // Filtered and sorted aggregated data based on search and filters.
   // The implementation lives in utils/aggregation/filterAggregated.js (extracted
@@ -406,10 +457,11 @@ export default function App() {
       const n = manualFiles.filter(f => !f.error).length;
       return `your uploads (${n} match${n === 1 ? '' : 'es'})`;
     }
-    const scope = describeScope(scopeState.scope);
+    const rows = describeRowFilters(rowFilters);
+    const scope = describeScope(scopeState.scope) + (rows ? `, ${rows}` : '');
     const matchCount = Array.isArray(fileContent) ? fileContent.length : null;
     return matchCount ? `${scope} (${matchCount.toLocaleString('en-US')} matches)` : scope;
-  }, [sandbox, manualFiles, scopeState.scope, fileContent]);
+  }, [sandbox, manualFiles, scopeState.scope, fileContent, rowFilters]);
 
   // ---- what the shell and the list pages need --------------------------------
   // Character name -> the id its portrait is filed under.
@@ -430,6 +482,10 @@ export default function App() {
   // Whole-team rows for the Teams table and the Team page's ranks. A team's link
   // carries only the scope, like a character's; none in the Sandbox.
   const allTeamRows = useMemo(() => teamRows(teamAggregatedData), [teamAggregatedData]);
+  // The Teams table: Played for keeps those teams, Opponent drops the teams
+  // picked (every other team's figures are then its matches against them).
+  const listTeamRows = useMemo(() => allTeamRows.filter(r => (!forTags.length || forTags.includes(r.tag)) && !vsTags.includes(r.tag)),
+    [allTeamRows, forTags, vsTags]);
   const teamLinkFor = useCallback(
     tag => (sandbox || !tag ? null : ROUTES.team(teamByTag(tag).slug) + scopeOnlySearch),
     [scopeOnlySearch, sandbox]
@@ -527,11 +583,30 @@ export default function App() {
 
   // The list: every match in scope (or every upload), newest first. Home
   // shows the latest week of it.
-  const listRows = useMemo(() => {
+  // The site-wide filters that are about whole matches apply: Played for,
+  // Opponent, Map, and Elite as "a match with an Elite in it" (or none, for
+  // "Not an Elite"); and on the Matches list its Character chip, a character
+  // in either lineup.
+  const listChars = viewType === 'matches' && !performancesView ? readPerfFilters(searchParams).chars : [];
+  const listCharKey = listChars.join(',');
+  const listRowsAll = useMemo(() => {
     if ((viewType !== 'matches' && viewType !== 'home') || matchParam) return [];
-    const files = sandbox ? validUploadFiles : (Array.isArray(fileContent) ? fileContent : []);
-    return matchRows(files, { charMap, mapsMap, urlKeyFor: p => matchUrlKey(p, matchSlugIndex) });
-  }, [viewType, matchParam, sandbox, validUploadFiles, fileContent, charMap, mapsMap, matchSlugIndex]);
+    let files = sandbox ? validUploadFiles : (Array.isArray(fileContent) ? fileContent : []).filter(inTeams);
+    const elite = sandbox ? [] : rowFilters.elite || [];
+    if (elite.length === 1) {
+      const want = elite[0] === 'yes';
+      files = files.filter(f => hasElite(f.content, { charMap, capsuleMap, aiStrategies, mapsMap }) === want);
+    }
+    let rows = matchRows(files, { charMap, mapsMap, urlKeyFor: p => matchUrlKey(p, matchSlugIndex) });
+    const maps = sandbox ? [] : rowFilters.map || [];
+    if (maps.length) rows = rows.filter(r => maps.includes(slugifyCharacterName(r.map || 'Unknown')));
+    return rows;
+  }, [viewType, matchParam, sandbox, validUploadFiles, fileContent, inTeams, rowFilters, charMap, capsuleMap, aiStrategies, mapsMap, matchSlugIndex]);
+  const listRows = useMemo(
+    () => (listChars.length ? listRowsAll.filter(r => r.sides.some(s => s.lineup.some(c => listChars.includes(slugifyCharacterName(c.name))))) : listRowsAll),
+    // listChars is re-derived each render; listCharKey is its identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [listRowsAll, listCharKey]);
 
   // The Performances view: every character's every match in scope, one row
   // each. A row opens its Match page with that character's row open.
@@ -603,8 +678,6 @@ export default function App() {
   // (`pos` in the URL), multi-select - "Starter, Middle" pools both positions'
   // matches.
   const updateQuery = useQueryUpdate();
-  const positionsSelected = readPositions(searchParams);
-  const posCounts = useMemo(() => positionCounts(aggregatedData), [aggregatedData]);
 
   // Meta's Builds tab: every build in scope, computed once for its table and
   // its chips (Uses floor, Character, AI strategy, Capsule). ~240ms over the
@@ -620,19 +693,31 @@ export default function App() {
     return to ? `${to}${to.includes('?') ? '&' : '?'}build=${b.code}` : null;
   }, [characterLinkFor]);
   // The chips that read the query string rebuild when it changes.
-  const chipParamKey = viewType === 'meta' || viewType === 'matches' ? searchParams.toString() : '';
+  const chipParamKey = viewType === 'meta' || viewType === 'matches' || viewType === 'aggregated' ? searchParams.toString() : '';
 
   const pageChips = useMemo(() => {
     if (sandbox) return [];
     if (viewType === 'meta') {
       const tab = readMetaTab(searchParams);
-      if (tab === 'builds') return buildChips({ builds: metaBuilds, filters: readBuildFilters(searchParams, buildFloor), update: updateQuery, idFor: charIdFor, defaultFloor: buildFloor });
+      // AI strategy is a site-wide filter now (rowFilters.js), not a Meta chip.
+      if (tab === 'builds') return buildChips({ builds: metaBuilds, filters: readBuildFilters(searchParams, buildFloor), update: updateQuery, idFor: charIdFor, defaultFloor: buildFloor }).filter(c => c.id !== 'ai');
       if (tab === 'ai') return aiChips({ aggregated: aggregatedData, filters: readAiFilters(searchParams), update: updateQuery, idFor: charIdFor });
-      return capsuleChips({ aggregated: aggregatedData, filters: readCapsuleFilters(searchParams), update: updateQuery, idFor: charIdFor });
+      return capsuleChips({ aggregated: aggregatedData, filters: readCapsuleFilters(searchParams), update: updateQuery, idFor: charIdFor }).filter(c => c.id !== 'ai');
+    }
+    if (viewType === 'matches' && !performancesView) {
+      // Character in either lineup: the Performances chip's list, one entry per match a character played.
+      const seen = [];
+      for (const r of listRowsAll) {
+        const names = new Set(r.sides.flatMap(s => s.lineup.map(c => c.name)));
+        for (const name of names) seen.push({ name, charSlug: slugifyCharacterName(name) });
+      }
+      return performanceChips({ rows: seen, filters: readPerfFilters(searchParams), update: updateQuery, idFor: charIdFor })
+        .filter(c => c.id === 'char').map(c => ({ ...c, name: 'Character', allLabel: 'Any character',
+          note: 'Matches with the character in either lineup. Numbers are matches.' }));
     }
     if (viewType === 'matches') {
       return perfRows.length
-        ? performanceChips({ rows: perfRows, filters: readPerfFilters(searchParams), update: updateQuery, idFor: charIdFor })
+        ? performanceChips({ rows: perfRows, filters: readPerfFilters(searchParams), update: updateQuery, idFor: charIdFor }).filter(c => c.id === 'char')
         : [];
     }
     if (viewType === 'teams' && teamParam) {
@@ -656,51 +741,127 @@ export default function App() {
         onChange: v => updateQuery(p => { if (v) p.set('vs', v); else p.delete('vs'); }),
       }];
     }
-    if (viewType !== 'aggregated') return [];
-    if (charParam) {
-      const name = deepLinkedCharacter && deepLinkedCharacter.label;
-      const raw = name ? aggregatedData.find(c => c.name === name) : null;
-      if (!raw) return [];
-      const played = new Map();
-      for (const m of raw.matches || []) if (m.team) played.set(m.team, (played.get(m.team) || 0) + 1);
-      if (!played.size) return [];
-      return [{
-        id: 'for',
-        name: 'Played for',
-        multi: false,
-        selected: forTeam ? forTeam.slug : '',
-        set: !!forTeam,
-        label: forTeam ? `Played for ${forTeam.name}` : 'Played for',
-        search: played.size > 8,
-        options: [
-          { v: '', l: 'Any team' },
-          ...[...played].sort((a, b) => b[1] - a[1]).map(([tag, n]) => ({
-            v: teamByTag(tag).slug, l: teamByTag(tag).name, cnt: `${n} match${n === 1 ? '' : 'es'}`,
-            img: <TeamLogo tag={tag} size={18} rounded={4} />,
-          })),
-        ],
-        onChange: v => updateQuery(p => { if (v) p.set('for', v); else p.delete('for'); }),
-      }];
+    // The Characters page: Tier, Fighting style, Can transform (characters/characterFilters.js).
+    if (viewType === 'aggregated' && !charParam) {
+      return characterChips({ rows: aggregatedData, filters: readCharFilters(searchParams), update: updateQuery, idFor: charIdFor });
     }
-    return [{
-      id: 'pos',
-      name: 'Position',
-      multi: true,
-      selected: positionsSelected,
-      set: positionsSelected.length > 0,
-      label: multiLabel('Position', positionsSelected, v => POSITION_NAMES[v]),
-      allLabel: 'All positions',
-      note: 'Picking several pools those positions’ matches.',
-      options: ['1', '2', '3'].map(p => ({ v: p, l: POSITION_NAMES[p], cnt: `${posCounts[p]} chars` })),
-      onChange: next => updateQuery(p => {
-        const keep = [...new Set(next)].sort();
-        if (keep.length && keep.length < 3) p.set('pos', keep.join(',')); else p.delete('pos');
-      }),
-    }];
-    // positionsSelected is re-derived each render; its joined form is its identity.
+    // Played for and Position, once this page's chips, are site-wide filters now.
+    return [];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sandbox, viewType, charParam, positionsSelected.join(','), posCounts, updateQuery, metaBuilds, chipParamKey, buildFloor, charIdFor,
-    teamParam, teamOpponents, teamVs, deepLinkedCharacter, aggregatedData, forTeam, perfRows]);
+  }, [sandbox, viewType, updateQuery, metaBuilds, chipParamKey, buildFloor, charIdFor,
+    teamParam, teamOpponents, teamVs, aggregatedData, perfRows, charParam, listRowsAll, performancesView]);
+
+  // ---- the filter bar's filters --------------------------------------------
+  // Which matches (the scope), Teams and Which performances (rowFilters.js),
+  // then the page's own. `applies` says whether this page uses one: a filter
+  // it does not use stays set and listed, faded, for the pages that do.
+  const matchPage = viewType === 'matches' && !!matchParam;
+  const appliesHere = useCallback(key => {
+    if (matchPage) return false;
+    if (key === MIN_KEY && (charParam || metaTabNow === 'builds')) return false;
+    if (viewType === 'teams') return teamParam ? key === 'vs' : key === 'for' || key === 'vs';
+    if (viewType === 'matches' && !performancesView) return key === 'for' || key === 'vs' || key === 'map' || key === 'elite';
+    return true;
+  }, [matchPage, viewType, teamParam, performancesView, charParam, metaTabNow]);
+  const filterChips = useMemo(() => {
+    if (sandbox) return [];
+    const counting = rawAggregated.length ? rawAggregated : null;
+    const ctx = { mapsMap };
+    // Without character rows (the Teams and Matches lists), the teams count matches.
+    const teamCounts = !counting && scopeState.tagsIndex ? valueCounts(scopeState.tagsIndex, scopeState.scope, 'team') : null;
+    const rows = ROW_DIMS.map(d => {
+      const selected = rowFilters[d.key] || [];
+      const isTeam = d.key === 'for' || d.key === 'vs';
+      let options;
+      if (counting) options = rowOptions(counting, rowFilters, d.key, ctx, rowSkip);
+      else if (isTeam && teamCounts) options = [...teamCounts].map(([tag, n]) => ({ v: teamByTag(tag).slug, l: teamByTag(tag).name, n }))
+        .sort((a, b) => a.l.localeCompare(b.l));
+      else if (d.fixed) options = d.fixed.map(v => ({ v, l: d.label(v) }));
+      else options = selected.map(v => ({ v, l: d.label(v) }));
+      return {
+        id: d.key,
+        name: d.name,
+        group: isTeam ? 'teams' : 'performances',
+        multi: true,
+        search: d.search,
+        selected,
+        set: selected.length > 0,
+        label: multiLabel(d.name, selected, d.label),
+        allLabel: d.all,
+        options: options.map(o => ({
+          v: o.v, l: o.l, cnt: o.n !== undefined ? o.n.toLocaleString('en-US') : undefined, dis: o.n === 0,
+          img: isTeam ? <TeamLogo tag={teamBySlug(o.v, [])?.tag || o.v} size={18} rounded={4} /> : undefined,
+        })),
+        note: counting ? 'Numbers are performances: one character in one match.'
+          : isTeam ? 'Numbers are matches.' : (options.length ? null : 'Open a page that lists characters to pick from every value.'),
+        applies: appliesHere(d.key),
+        onChange: next => updateQuery(p => {
+          const keep = [...new Set(next.map(String))];
+          if (keep.length && !(d.fixed && keep.length === d.fixed.length)) p.set(d.key, keep.join(',')); else p.delete(d.key);
+        }),
+      };
+    });
+    // Matches played: one floor, after the performance filters.
+    // On Meta's AI strategies and Capsules it counts each row's uses ("Uses: 20+"; the tabs apply it).
+    const usesFloor = metaTabNow === 'ai' || metaTabNow === 'capsules';
+    const charsAt = n => (counting && !usesFloor ? `${cutRows.filter(r => tierMatchCount(r) >= n).length.toLocaleString('en-US')} characters` : undefined);
+    rows.push({
+      id: MIN_KEY,
+      name: usesFloor ? 'Uses' : 'Matches played',
+      group: 'performances',
+      multi: false,
+      selected: matchFloor > 1 ? String(matchFloor) : '',
+      set: matchFloor > 1,
+      label: matchFloor > 1 ? `${matchFloor}+` : 'Any number',
+      options: [
+        { v: '', l: 'Any number', cnt: charsAt(1) },
+        ...[...new Set([...MIN_STEPS, ...(matchFloor > 1 ? [matchFloor] : [])])].sort((a, b) => a - b)
+          .map(n => ({ v: String(n), l: `${n}+ ${usesFloor ? 'uses' : 'matches'}`, cnt: charsAt(n) })),
+      ],
+      note: usesFloor
+        ? `Only ${metaTabNow === 'ai' ? 'AI strategies' : 'capsules'} used at least this many times, counted after the other filters. On the Characters page it counts each character's matches.`
+        : metaTabNow === 'builds'
+          ? "Builds have their own Uses filter, under This page. Elsewhere this counts each character's matches."
+          : "Only characters with at least this many matches, counted after the other filters. On Meta's AI strategies and Capsules it counts their uses.",
+      applies: appliesHere(MIN_KEY),
+      onChange: v => updateQuery(p => { if (Number(v) > 1) p.set(MIN_KEY, String(v)); else p.delete(MIN_KEY); }),
+    });
+    // The Team page has its own Opponent list, with each opponent's record.
+    const pageVs = pageChips.find(c => c.id === 'vs');
+    const withVs = pageVs ? rows.map(c => (c.id === 'vs' ? { ...pageVs, group: 'teams', applies: true } : c)) : rows;
+    return [
+      ...scopeChips(scopeState).map(c => ({ ...c, applies: !matchPage })),
+      ...withVs,
+      ...pageChips.filter(c => c.id !== 'vs').map(c => ({ ...c, group: 'page' })),
+    ];
+  }, [sandbox, rawAggregated, cutRows, matchFloor, metaTabNow, mapsMap, scopeState, rowFilters, rowSkip, appliesHere, matchPage, pageChips, updateQuery]);
+
+  // Clear all: every filter off, the match scope included (every match ever
+  // played, `scope=all`), not back to the default. Meta's Uses floor starts set,
+  // so it is written as "any number".
+  const clearAllFilters = useCallback(() => updateQuery(p => {
+    for (const k of [...SCOPE_KEYS, ...ROW_KEYS, ...PAGE_FILTER_KEYS, 'team']) p.delete(k);
+    p.set(ALL_MARKER, 'all');
+    if (viewType === 'meta' && readMetaTab(p) === 'builds') p.set('uses', '1');
+  }), [updateQuery, viewType]);
+
+  // The bar's count: the scope's matches, narrowed to Played for and Opponent.
+  // The Map filter too, once the matches are in (the tag index has no maps), as
+  // the Matches list counts them; until then the count leaves it out.
+  const barMatchCount = useMemo(() => {
+    if (sandbox || !scopeState.paths) return null;
+    // The Matches list counts Elite as a match filter: its rows are the count.
+    if (viewType === 'matches' && !performancesView && !matchParam && (rowFilters.elite || []).length === 1 && Array.isArray(fileContent) && fileContent.length) return listRowsAll.length;
+    const maps = rowFilters.map || [];
+    if (maps.length && Array.isArray(fileContent) && fileContent.length) {
+      return fileContent.filter(inTeams).filter(f => {
+        const bd = !f.error && battleDataOf(f.content);
+        return bd && maps.includes(slugifyCharacterName((bd.mapId && mapsMap[bd.mapId]) || 'Unknown'));
+      }).length;
+    }
+    if (!forTags.length && !vsTags.length) return scopeState.paths.length;
+    return scopeState.paths.filter(p => inTeams({ name: p })).length;
+  }, [sandbox, scopeState.paths, forTags, vsTags, inTeams, rowFilters, fileContent, mapsMap, viewType, performancesView, matchParam, listRowsAll]);
 
   // New uploads join the set; a file of the same name replaces its old copy.
   const processFiles = (files) => {
@@ -739,13 +900,19 @@ export default function App() {
   // are computed from the same matches on demand.
   const handleExcelExport = async () => {
     try {
-      let rows = aggregatedData;
-      if (!rows.length) {
+      // The rows before the Matches played floor: the character sheets take it
+      // as a floor on characters, the AI Strategies and Capsules sheets on
+      // their own uses, as the pages do.
+      let pooled = cutRows;
+      if (!pooled.length) {
         const files = sandbox
           ? manualFiles.filter(f => !f.error)
           : (Array.isArray(fileContent) ? fileContent : []);
-        rows = getAggregatedCharacterData(files, charMap, capsuleMap, aiStrategies, mapsMap);
+        pooled = getAggregatedCharacterData(files, charMap, capsuleMap, aiStrategies, mapsMap);
+        if (!sandbox) pooled = cutAggregated(pooled, rowFilters, { charMap, mapsMap });
       }
+      const floorOn = !sandbox && !charParam;
+      const rows = floorOn ? atLeastMatches(pooled, matchFloor) : pooled;
       if (!rows.length) { alert('There is no match data in this scope to export.'); return; }
       const characterData = prepareCharacterAveragesData(rows);
       const matchData = prepareMatchDetailsData(rows);
@@ -758,7 +925,7 @@ export default function App() {
         includeMatchDetails: true,
         includeFormatting: true,
         transformCtx,
-        extraSheets: workbookSheets(rows, charMap, transformCtx),
+        extraSheets: workbookSheets(rows, charMap, transformCtx, { pooled, minUses: floorOn ? matchFloor : 1 }),
       });
       
       if (result.success) {
@@ -782,9 +949,9 @@ export default function App() {
       {/* The shell: section tabs, then the one-line scope bar every page shares. */}
       <TabRow active={sandbox ? 'sandbox' : viewType} search={scopeOnlySearch} />
       <ScopeBar
-        scope={scopeState}
-        pageChips={pageChips}
-        matchCount={sandbox ? null : (scopeState.paths ? scopeState.paths.length : null)}
+        filters={filterChips}
+        onClearAll={clearAllFilters}
+        matchCount={barMatchCount}
         onExcel={sandbox && !validUploads ? null : handleExcelExport}
         uploads={sandbox ? uploadsLabel : null}
       />
@@ -851,7 +1018,7 @@ export default function App() {
 
         {/* Teams (pages/TeamsPage.jsx) and one team (pages/TeamPage.jsx). */}
         {viewType === 'teams' && !teamParam && (!sandbox || manualFiles.some(f => !f.error)) && (
-          <TeamsPage rows={allTeamRows} linkFor={teamLinkFor} loading={dataLoading} />
+          <TeamsPage rows={listTeamRows} linkFor={teamLinkFor} loading={dataLoading} />
         )}
         {viewType === 'teams' && teamParam && !sandbox && (
           <TeamPage team={deepLinkedTeam.team} row={deepLinkedTeam.row} reason={deepLinkedTeam.reason} label={deepLinkedTeam.label}

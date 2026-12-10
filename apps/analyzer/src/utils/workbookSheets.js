@@ -105,8 +105,14 @@ export function capsuleSheet(aggregated, charMap = {}) {
 }
 
 /** Every extra sheet, in workbook order. `ctx` = { idFor, lineups } for the transformation columns. */
-export const workbookSheets = (aggregated, charMap, ctx = null) => [
-  positionSheet(aggregated, charMap),
-  aiStrategySheet(aggregated, charMap, ctx),
-  capsuleSheet(aggregated, charMap),
-];
+// `pooled` feeds the AI Strategies and Capsules sheets (the rows before the
+// filter bar's character floor), `minUses` their own floor: as on the pages,
+// a "20+" there counts a strategy's or capsule's uses, not its characters'.
+export const workbookSheets = (aggregated, charMap, ctx = null, { pooled = aggregated, minUses = 1 } = {}) => {
+  const floor = s => (minUses > 1 ? { ...s, rows: s.rows.filter(r => (r.matches || []).length >= minUses) } : s);
+  return [
+    positionSheet(aggregated, charMap),
+    floor(aiStrategySheet(pooled, charMap, ctx)),
+    floor(capsuleSheet(pooled, charMap)),
+  ];
+};
